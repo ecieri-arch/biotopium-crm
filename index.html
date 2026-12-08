@@ -938,7 +938,6 @@ function aplicarTema(t){
 }
 const temaActual = () => document.body.classList.contains("oscuro") ? "oscuro"
   : document.body.classList.contains("blanco") ? "blanco" : "claro";
-function alternarTema(){ abrirApariencia(); }
 /* PDFs: encabezado con banda de color o todo blanco (ahorra tinta al imprimir) */
 const pdfBlanco = () => { try { return localStorage.getItem("biotopium-pdf") === "blanco"; } catch (e) { return false; } };
 function pdfBanda(doc, alto){
@@ -1664,8 +1663,8 @@ async function renderTortaCategorias(idsVentas){
     cont.innerHTML = '<div class="vacio" style="padding:24px"><b>Sin ventas este mes</b>La torta aparece con la primera venta.</div>';
     return;
   }
-  const { data: items } = await sb.from("venta_items")
-    .select("producto_id,subtotal,venta_id").in("venta_id", idsVentas);
+  const { data: items } = await traerPorIds(p => sb.from("venta_items")
+    .select("id,producto_id,subtotal,venta_id").in("venta_id", p).order("id"), idsVentas);
   const porCat = {};
   (items || []).forEach(it => {
     const p = (state.productosTodos || state.productos).find(x => x.id === it.producto_id);
@@ -1742,6 +1741,31 @@ function cerrarModal(){
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") cerrarModal(); });
 
+/* ---------------- CONSULTAS COMPLETAS (sin el tope de 1000 filas) ----------------
+   Supabase devuelve como máximo 1000 filas por pedido (Settings → API → Max rows). Sin paginar,
+   los totales quedan cortos SIN ningún error. traerTodo pide de a 1000 con .range() hasta traer
+   todo (o hasta `tope`). `armar` es una función que devuelve la consulta filtrada y ORDENADA por
+   una columna estable (idealmente id): se vuelve a armar en cada página. */
+const PAG_SB = 1000;
+async function traerTodo(armar, tope = 100000){
+  const out = [];
+  for (let desde = 0; desde < tope; desde += PAG_SB){
+    const { data, error } = await armar().range(desde, Math.min(desde + PAG_SB, tope) - 1);
+    if (error) return { data: out.length ? out : null, error };
+    out.push(...(data || []));
+    if (!data || data.length < PAG_SB) break;
+  }
+  return { data: out, error: null };
+}
+/* Igual, para filtros .in() con muchos ids: parte la lista para no pasar el largo máximo de la URL */
+async function traerPorIds(armar, ids, lote = 150){
+  const partes = [];
+  for (let k = 0; k < ids.length; k += lote) partes.push(ids.slice(k, k + lote));
+  const res = await Promise.all(partes.map(p => traerTodo(() => armar(p))));
+  const err = res.find(r => r.error);
+  return { data: res.flatMap(r => r.data || []), error: err ? err.error : null };
+}
+
 /* ---------------- DASHBOARD ---------------- */
 /* Ventas (por fecha) y proyectos cerrados (por fecha de cierre) de El Estuario desde una fecha,
    con lo que suma a la facturación y el aporte a la ganancia de Biotopium:
@@ -1749,17 +1773,16 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") cerrarModal(
 async function estOperacionesDesde(desde, hasta){
   try {
     const iso = desde.toISOString(), isoH = hasta ? hasta.toISOString() : null;
-    let qv = sb.from("est_ventas").select("id,total,costo_total,pagos,estado,created_at,cliente_nombre")
-      .eq("estado", "completada").gte("created_at", iso);
-    let qp = sb.from("est_proyectos").select("id,nombre,precio_total,mano_obra,pagos,estado,cerrado_at")
-      .eq("estado", "cerrado").gte("cerrado_at", iso);
-    if (isoH){ qv = qv.lte("created_at", isoH); qp = qp.lte("cerrado_at", isoH); }
-    const [{ data: ev, error: e1 }, { data: ep, error: e2 }] = await Promise.all([qv, qp]);
+    const qv = () => { let q = sb.from("est_ventas").select("id,total,costo_total,pagos,estado,created_at,cliente_nombre")
+      .eq("estado", "completada").gte("created_at", iso); if (isoH) q = q.lte("created_at", isoH); return q.order("id"); };
+    const qp = () => { let q = sb.from("est_proyectos").select("id,nombre,precio_total,mano_obra,pagos,estado,cerrado_at")
+      .eq("estado", "cerrado").gte("cerrado_at", iso); if (isoH) q = q.lte("cerrado_at", isoH); return q.order("id"); };
+    const [{ data: ev, error: e1 }, { data: ep, error: e2 }] = await Promise.all([traerTodo(qv), traerTodo(qp)]);
     if (e1 || e2) return [];
     const ids = (ep || []).map(p => p.id);
     const costos = {};
     if (ids.length){
-      const { data: cs } = await sb.from("est_costos").select("proyecto_id,monto").in("proyecto_id", ids);
+      const { data: cs } = await traerPorIds(p => sb.from("est_costos").select("id,proyecto_id,monto").in("proyecto_id", p).order("id"), ids);
       (cs || []).forEach(c => costos[c.proyecto_id] = (costos[c.proyecto_id] || 0) + Number(c.monto || 0));
     }
     const op = (tipo, o, total, costo, fecha, nombre) => {
@@ -1783,14 +1806,16 @@ async function renderDashboard(){
   const inicioMesPrev = new Date(inicioMes); inicioMesPrev.setMonth(inicioMesPrev.getMonth() - 1);
 
   const [{ data: ventas30 }, { data: leadsAct }, { data: comprasMes }, { data: movMes }, { data: ventasCC }, { data: abonosAll }, { data: gastosMesData }] = await Promise.all([
-    sb.from("ventas").select("id,total,moneda,tipo_cambio,margen_pct,tipo,estado,created_at,pagos")
-      .gte("created_at", inicioMesPrev.toISOString()).order("created_at"),
-    sb.from("leads").select("id,estado").not("estado", "in", '("ganado","perdido")'),
-    sb.from("compras").select("monto,tipo,created_at").gte("created_at", inicioMesPrev.toISOString()),
-    sb.from("movimientos_stock").select("tipo,cantidad,costo_usd,tipo_cambio,created_at").gte("created_at", inicioMes.toISOString()),
-    sb.from("ventas").select("total,moneda,tipo_cambio,pagado,estado,cliente_id"),
-    sb.from("abonos").select("monto"),
-    sb.from("gastos").select("fecha,monto,moneda,tipo_cambio,categoria").gte("fecha", inicioMes.toISOString().slice(0,10))
+    traerTodo(() => sb.from("ventas").select("id,total,moneda,tipo_cambio,margen_pct,tipo,estado,created_at,pagos")
+      .gte("created_at", inicioMesPrev.toISOString()).order("created_at").order("id")),
+    traerTodo(() => sb.from("leads").select("id,estado").not("estado", "in", '("ganado","perdido")').order("id")),
+    traerTodo(() => sb.from("compras").select("id,monto,tipo,created_at").gte("created_at", inicioMesPrev.toISOString()).order("id")),
+    traerTodo(() => sb.from("movimientos_stock").select("id,tipo,cantidad,costo_usd,tipo_cambio,created_at")
+      .in("tipo", ["merma", "consumo"]).gte("created_at", inicioMes.toISOString()).order("id")),
+    // Cuentas por cobrar: TODAS las ventas completadas y TODOS los abonos (antes se cortaba en 1000 filas)
+    traerTodo(() => sb.from("ventas").select("id,total,moneda,tipo_cambio,pagado,estado,cliente_id").eq("estado", "completada").order("id")),
+    traerTodo(() => sb.from("abonos").select("id,monto").order("id")),
+    traerTodo(() => sb.from("gastos").select("id,fecha,monto,moneda,tipo_cambio,categoria").gte("fecha", inicioMes.toISOString().slice(0,10)).order("id"))
   ]);
   await Promise.all([cargarProductosData(), etoCargarAjustes(inicioMesPrev)]);
   // Operaciones de El Estuario del período (suman a la facturación; si falla, el Inicio sigue sin ellas)
@@ -1798,14 +1823,14 @@ async function renderDashboard(){
 
   // Envíos (query aparte y tolerante: si falta la migración SQL, la card no se muestra)
   let envMes = null, envPend = 0;
-  { const { data: envs, error: eEnv } = await sb.from("ventas")
-      .select("id,created_at,estado,estado_envio").eq("entrega", "envio").neq("estado", "anulada");
+  { const { data: envs, error: eEnv } = await traerTodo(() => sb.from("ventas")
+      .select("id,created_at,estado,estado_envio").eq("entrega", "envio").neq("estado", "anulada").order("id"));
     if (!eEnv){
       envMes = (envs || []).filter(v => new Date(v.created_at) >= inicioMes).length;
       envPend = (envs || []).filter(v => v.estado_envio === "pendiente").length;
       // + envíos del negocio El Estuario (misma cola)
-      const { data: envsEst, error: eEnvEst } = await sb.from("est_ventas")
-        .select("id,created_at,estado,estado_envio").eq("entrega", "envio").neq("estado", "anulada");
+      const { data: envsEst, error: eEnvEst } = await traerTodo(() => sb.from("est_ventas")
+        .select("id,created_at,estado,estado_envio").eq("entrega", "envio").neq("estado", "anulada").order("id"));
       if (!eEnvEst){
         envMes += (envsEst || []).filter(v => new Date(v.created_at) >= inicioMes).length;
         envPend += (envsEst || []).filter(v => v.estado_envio === "pendiente").length;
@@ -1815,9 +1840,15 @@ async function renderDashboard(){
   const enARS = v => v.moneda === "USD" ? v.total * (v.tipo_cambio || 1) : v.total;
   const ok = (ventas30 || []).filter(v => v.estado === "completada");
   const mesActual = ok.filter(v => new Date(v.created_at) >= inicioMes);
-  const mesPrev = ok.filter(v => new Date(v.created_at) >= inicioMesPrev && new Date(v.created_at) < inicioMes);
+  // Comparación justa: del 1 a hoy contra el MISMO TRAMO del mes anterior (antes se comparaba contra el mes entero
+  // y los primeros días del mes siempre daban "▼ 80%").
+  const ahoraD = new Date(), finPrevD = new Date(inicioMes.getTime() - 1);
+  const cortePrev = new Date(inicioMesPrev.getFullYear(), inicioMesPrev.getMonth(), Math.min(ahoraD.getDate(), finPrevD.getDate()),
+    ahoraD.getHours(), ahoraD.getMinutes(), ahoraD.getSeconds());
+  const tramoPrev = `1–${cortePrev.getDate()} ${cortePrev.toLocaleDateString("es-AR", { month: "short" }).replace(".", "")}`;
+  const mesPrev = ok.filter(v => new Date(v.created_at) >= inicioMesPrev && new Date(v.created_at) < cortePrev);
   const estMes = est.filter(o => o.fecha >= inicioMes);
-  const estPrev = est.filter(o => o.fecha >= inicioMesPrev && o.fecha < inicioMes);
+  const estPrev = est.filter(o => o.fecha >= inicioMesPrev && o.fecha < cortePrev);
   const totBio = mesActual.reduce((s,v) => s + enARS(v), 0);
   const totEst = estMes.reduce((s,o) => s + o.total, 0);
   const totMes = totBio + totEst;
@@ -1870,7 +1901,7 @@ async function renderDashboard(){
     <div class="metrica" style="padding-bottom:34px"><div class="icono">💰</div><div class="rotulo">Facturación del mes</div>
       <div class="valor num">${fmtARS.format(totMes)}</div>
       <div class="extra" style="color:${varPct === null ? "var(--gris)" : varPct >= 0 ? "var(--ok)" : "var(--rojo)"}">${varPct === null ? "Sin datos del mes anterior"
-        : (varPct >= 0 ? "▲ " : "▼ ") + Math.abs(varPct) + "% vs. mes anterior"}${totEst ? `<br><span style="color:var(--gris)">incluye El Estuario ${fmtARS.format(totEst)}</span>` : ""}</div>${spark}</div>
+        : (varPct >= 0 ? "▲ " : "▼ ") + Math.abs(varPct) + "% vs. " + tramoPrev}${totEst ? `<br><span style="color:var(--gris)">incluye El Estuario ${fmtARS.format(totEst)}</span>` : ""}</div>${spark}</div>
     <div class="metrica ok" data-g="b"><div class="icono">📈</div><div class="rotulo">Ganancia estimada</div>
       <div class="valor num">${esAdmin ? fmtARS.format(ganMes) : "—"}</div>
       <div class="extra">${esAdmin ? `Rentabilidad ${rentab}% · neta de IVA, IIBB y tarjeta (${fmtARS.format(impMes)})${ganEst ? `<br>incluye tu 50% del Estuario ${fmtARS.format(ganEst)}` : ""}` : "Visible para admin"}</div></div>
@@ -1936,8 +1967,8 @@ async function renderDashboard(){
   const idsMes = mesActual.map(v => v.id);
   let topHtml = '<div class="vacio" style="padding:24px"><b>Todavía sin ventas este mes</b>Cargá la primera con “+ Nueva venta”.</div>';
   if (idsMes.length){
-    const { data: items } = await sb.from("venta_items")
-      .select("producto_id,producto_nombre,cantidad,subtotal").in("venta_id", idsMes);
+    const { data: items } = await traerPorIds(p => sb.from("venta_items")
+      .select("id,producto_id,producto_nombre,cantidad,subtotal").in("venta_id", p).order("id"), idsMes);
     const agg = {};
     (items || []).forEach(i => {
       if (esServId(i.producto_id)) return;   // km, embalaje, etc. no son "productos más vendidos"
@@ -2163,7 +2194,7 @@ const AUD_ACCIONES = {
 async function cargarAuditoria(){
   $("aud-tabla").innerHTML = '<div class="cargando">Cargando…</div>';
   const [{ data, error }] = await Promise.all([
-    sb.from("auditoria").select("*").order("created_at", { ascending: false }).limit(2000),
+    traerTodo(() => sb.from("auditoria").select("*").order("created_at", { ascending: false }), 2000),
     cargarProductosData()
   ]);
   if (error){
@@ -2382,7 +2413,6 @@ function amRenderLista(){
       <span class="num" style="color:var(--gris)">${fmtARS.format(p.precio_ars)}</span>
     </label>`).join("")
     : '<div class="vacio" style="padding:16px"><b>Sin productos con ese filtro</b></div>';
-  const idsF = new Set(lista.map(p => p.id));
   $("am-todos").checked = lista.length > 0 && lista.every(p => state.amSel.has(p.id));
   amResumen();
 }
@@ -2543,11 +2573,6 @@ async function guardarAjuste(e, prodId){
 /* ----- Historial de movimientos ----- */
 const nombreMotivoMov = t => t === "merma" ? "Muerte / merma" : t === "consumo" ? "Consumo interno" : "Ingreso / reposición";
 /* El historial vive en la pestaña Movimientos de "Productos y stock" (filtros, export y deshacer) */
-function abrirMovimientos(){
-  state.stk.tab = "movs";
-  nav("productos");
-}
-
 /* ---------------- CLIENTES ---------------- */
 async function cargarClientes(){
   $("clientes-tabla").innerHTML = '<div class="cargando">Cargando clientes…</div>';
@@ -2921,8 +2946,64 @@ function renderVentas(){
   $(id).addEventListener("input", renderVentas));
 
 /* ----- Nueva venta ----- */
+/* ----- Reservas dentro de la venta -----
+   Lo reservado para OTRO cliente no se puede vender (antes la venta controlaba solo el stock total).
+   Si el cliente de la venta tiene una reserva, sus unidades sí se le venden y la reserva se cierra sola. */
+state.resAct = [];
+async function cargarReservasActivas(){
+  const { data, error } = await sb.from("stock_reservas").select("id,producto_id,cantidad,cliente,created_at")
+    .eq("estado", "activa").order("created_at").limit(1000);
+  state.resAct = error ? [] : (data || []);
+}
+const normNom = x => (x || "").toString().trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function clienteVentaNombre(){
+  const id = $("v-cliente") && $("v-cliente").value ? +$("v-cliente").value : null;
+  return id ? normNom(state.clientes.find(c => c.id === id)?.nombre) : "";
+}
+/* Unidades reservadas para otros clientes (al cliente elegido le corresponde lo suyo) */
+function reservadoOtros(pid){
+  if (state.modoVenta === "presupuesto") return 0;
+  const yo = clienteVentaNombre();
+  return state.resAct.filter(r => r.producto_id === pid && (!yo || normNom(r.cliente) !== yo))
+    .reduce((t, r) => t + Number(r.cantidad), 0);
+}
+const dispVenta = p => esServ(p) ? Number(p.stock) : Math.max(0, Number(p.stock) - reservadoOtros(p.id));
+/* Recalcula el máximo vendible del carrito (al cargar reservas o cambiar de cliente) */
+function refrescarDispCarrito(){
+  if (!state.carrito || !$("v-items")) return;
+  let recortes = [];
+  state.carrito.forEach(i => {
+    const p = state.productos.find(x => x.id === i.producto_id);
+    if (!p) return;
+    i.stock = dispVenta(p);
+    if (i.cantidad > i.stock){ recortes.push(`${p.nombre} (${reservadoOtros(p.id)} reservadas)`); i.cantidad = Math.max(0, i.stock); }
+  });
+  state.carrito = state.carrito.filter(i => i.cantidad > 0);
+  if (recortes.length) toast("Ajusté cantidades por reservas de otros clientes: " + recortes.join(", "), "error");
+  renderCarrito();
+}
+/* Al confirmar la venta: cierra (o descuenta) las reservas de ESE cliente por lo que se llevó */
+async function consumirReservasVenta(nombreCliente, items){
+  const yo = normNom(nombreCliente);
+  if (!yo || !state.resAct.length) return 0;
+  let n = 0;
+  for (const it of items){
+    let resta = Number(it.cantidad);
+    for (const r of state.resAct.filter(r => r.producto_id === it.producto_id && normNom(r.cliente) === yo)){
+      if (resta <= 0) break;
+      const c = Number(r.cantidad);
+      const upd = resta >= c ? { estado: "consumida" } : { cantidad: Math.round((c - resta) * 100) / 100 };
+      const { error } = await sb.from("stock_reservas").update(upd).eq("id", r.id).eq("estado", "activa");
+      if (!error){ n++; resta -= c; }
+    }
+  }
+  return n;
+}
+
 function abrirNuevaVenta(clienteId, modo){
   state.carrito = [];
+  state.resAct = [];
+  if (modo !== "presupuesto") cargarReservasActivas().then(refrescarDispCarrito);
   state.presupuestoEditando = null;
   state.modoVenta = modo === "presupuesto" ? "presupuesto" : "venta";
   const esPresu = state.modoVenta === "presupuesto";
@@ -3177,6 +3258,7 @@ function clienteCambio(){
   const sel = $("v-cliente");
   const tipo = sel.selectedOptions[0]?.dataset.tipo;
   if (tipo) { $("v-tipo").value = tipo; reprecioCarrito(); }
+  refrescarDispCarrito();   // cambia qué reservas le corresponden
 }
 function precioProducto(p){
   const tipo = $("v-tipo").value, moneda = $("v-moneda").value;
@@ -3217,10 +3299,11 @@ function sugerirProductos(){
   if (!lista.length){ caja.style.display = "none"; return; }
   caja.style.display = "block";
   caja.innerHTML = lista.map(p => {
-    const sin = p.stock <= 0;
+    const d = dispVenta(p), ro = reservadoOtros(p.id), sin = d <= 0;
     return `<div class="sug-item ${sin ? "sinstock" : ""}" ${sin ? "" : `onclick="agregarAlCarrito(${p.id})"`}>
       <span>${esc(p.nombre)}</span>
-      <small class="num">${sin ? "Sin stock" : "Stock " + p.stock + " · " + fMoneda(precioProducto(p), $("v-moneda").value)}</small>
+      <small class="num">${sin ? (Number(p.stock) > 0 ? `Reservado (${ro})` : "Sin stock")
+        : "Stock " + d + (ro > 0 ? ` · ${ro} reservada${ro === 1 ? "" : "s"}` : "") + " · " + fMoneda(precioProducto(p), $("v-moneda").value)}</small>
     </div>`;
   }).join("");
 }
@@ -3233,7 +3316,7 @@ function agregarAlCarrito(id){
   state.carrito.push({
     producto_id: p.id, producto_nombre: p.nombre, unidad: p.unidad || "unidad",
     cantidad: 1, precio_unit: precioProducto(p), costo_unit: costoProducto(p),
-    costoManual: false, stock: Number(p.stock)
+    costoManual: false, stock: dispVenta(p)
   });
   $("v-busca").value = ""; $("v-sugerencias").style.display = "none";
   renderCarrito();
@@ -3262,8 +3345,8 @@ function ventaBuscaEnter(e){
       renderCarrito();
       toast(`${p.nombre} × ${enCarrito.cantidad}`, "ok");
     }
-  } else if (p.stock <= 0){
-    toast(`${p.nombre} está sin stock.`, "error");
+  } else if (dispVenta(p) <= 0){
+    toast(Number(p.stock) > 0 ? `${p.nombre}: las ${p.stock} unidades están reservadas para otro cliente.` : `${p.nombre} está sin stock.`, "error");
   } else {
     agregarAlCarrito(p.id);
     toast(`${p.nombre} agregado.`, "ok");
@@ -3272,7 +3355,6 @@ function ventaBuscaEnter(e){
   $("v-sugerencias").style.display = "none";
   e.target.focus();
 }
-function prodBuscaEnter(e){ stkBuscaEnter(e); }
 function margenLinea(i){
   const p = Number(i.precio_unit) || 0, c = costoUnitEnVenta(i);
   if (p <= 0) return 0;
@@ -3321,11 +3403,6 @@ function margenVentaNeta(){
   return Math.max(0, Math.min(100, Math.round((neto - costoCarrito()) / neto * 100)));
 }
 /* Margen agregado de la venta = (subtotal − costo) / subtotal. Automático, no editable. */
-function margenVenta(){
-  const sub = state.carrito.reduce((s,i) => s + (Number(i.cantidad)||0) * (Number(i.precio_unit)||0), 0);
-  if (sub <= 0) return 0;
-  return Math.round((sub - costoCarrito()) / sub * 100);
-}
 function editarItem(ix, campo, valor){
   const i = state.carrito[ix];
   if (campo === "cantidad"){
@@ -3456,6 +3533,10 @@ async function confirmarVenta(){
       ? error.message.replace(/^.*Stock/, "Stock") : "No se pudo guardar: " + error.message, "error");
   }
   toast(`Venta #${data} registrada. Stock actualizado.`, "ok");
+  if (typeof _etoDatosP !== "undefined") _etoDatosP = null;   // que Estopium relea con la venta nueva
+  { const nomCli = clienteId ? state.clientes.find(c => c.id === clienteId)?.nombre : "";
+    const nRes = await consumirReservasVenta(nomCli, state.carrito);
+    if (nRes) toast(`Se cerr${nRes === 1 ? "ó la reserva" : "aron " + nRes + " reservas"} de ${nomCli}.`, "ok"); }
   // Si lleva envío, entra a la cola de despacho (columnas de la migración de envíos).
   if (entrega === "envio"){
     const { error: eEnv } = await sb.from("ventas").update({
@@ -5515,11 +5596,13 @@ async function cargarReporte(){
   const rangeStart = new Date(Math.min(prevDesde.getTime(), seis.getTime())).toISOString();
 
   const [{ data: ventasAll }, { data: comprasAll }, { data: movs }, { data: gastosAll }] = await Promise.all([
-    sb.from("ventas").select("*, clientes(nombre), perfiles(nombre)")
-      .gte("created_at", rangeStart).lte("created_at", hastaFin).order("created_at"),
-    sb.from("compras").select("*").gte("created_at", rangeStart).lte("created_at", hastaFin).order("created_at"),
-    sb.from("movimientos_stock").select("*").gte("created_at", desde).lte("created_at", hastaFin).order("created_at"),
-    sb.from("gastos").select("*").gte("fecha", desde).lte("fecha", hasta).order("fecha")
+    // Paginado: con 6 meses de ventas se pasaba de 1000 filas y, como venía ordenado de viejo a nuevo,
+    // lo que se perdía eran las ventas MÁS RECIENTES (el período actual salía incompleto).
+    traerTodo(() => sb.from("ventas").select("*, clientes(nombre), perfiles(nombre)")
+      .gte("created_at", rangeStart).lte("created_at", hastaFin).order("created_at").order("id")),
+    traerTodo(() => sb.from("compras").select("*").gte("created_at", rangeStart).lte("created_at", hastaFin).order("created_at").order("id")),
+    traerTodo(() => sb.from("movimientos_stock").select("*").gte("created_at", desde).lte("created_at", hastaFin).order("created_at").order("id")),
+    traerTodo(() => sb.from("gastos").select("*").gte("fecha", desde).lte("fecha", hasta).order("fecha").order("id"))
   ]);
 
   const enRango = (arr, a, b) => (arr || []).filter(x => x.created_at >= a && x.created_at <= b);
@@ -5543,8 +5626,8 @@ async function cargarReporte(){
   const ids = state.repVentas.map(v => v.id);
   state.repItems = [];
   if (ids.length){
-    const { data: items } = await sb.from("venta_items")
-      .select("*, productos(categoria_id, costo_usd)").in("venta_id", ids);
+    const { data: items } = await traerPorIds(p => sb.from("venta_items")
+      .select("*, productos(categoria_id, costo_usd)").in("venta_id", p).order("id"), ids);
     state.repItems = items || [];
   }
   renderReporte();
@@ -6151,7 +6234,6 @@ function exportarStock(){
   descargarXLSX([{ nombre: "Productos y stock", filas }], "biotopium-productos-stock-" + hoyISO());
 }
 /* Nombre anterior (botón de la vieja vista Productos) */
-function exportarProductos(){ exportarStock(); }
 
 /* ================= PEDIDOS A PROVEEDORES ================= */
 const STK_PED_EST = {
@@ -6342,7 +6424,7 @@ function renderStkReservas(){
       </select>
     </div>
     <div class="tabla-wrap" id="stkr-tabla"></div>
-    <p style="color:var(--gris);font-size:12.5px;margin-top:10px">“Consumir” cierra la reserva cuando la venta se concreta (el stock lo descuenta la venta, no la reserva). “Liberar” la cancela y las unidades vuelven a estar disponibles.</p>`;
+    <p style="color:var(--gris);font-size:12.5px;margin-top:10px">Mientras una reserva está activa, esas unidades no se le pueden vender a otro cliente. Al venderle al cliente de la reserva desde “+ Nueva venta”, se cierra sola (si se lleva menos, queda reservado el resto). “Consumir” la cierra a mano; “Liberar” la cancela y las unidades vuelven a estar disponibles.</p>`;
   ["stkr-busca","stkr-estado"].forEach(id => $(id).addEventListener("input", pintarStkReservas));
   pintarStkReservas();
 }
@@ -6517,16 +6599,15 @@ function exportarStkMovs(){
 /* ================= REPORTES DE STOCK ================= */
 async function cargarStkReportes(){
   $("stk-pane-otro").innerHTML = '<div class="cargando">Calculando…</div>';
-  if (!state.stk.movs.length){
-    const { data } = await sb.from("movimientos_stock").select("*").order("created_at", { ascending: false }).limit(1000);
-    state.stk.movs = data || [];
-  }
+  // Antes reusaba los últimos 500/1000 movimientos de la pestaña Movimientos: el rango elegido salía incompleto
+  const { data } = await traerTodo(() => sb.from("movimientos_stock").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }));
+  state.stk.movsRep = data || [];
   renderStkReportes();
 }
 function renderStkReportes(){
   const dias = +($("stkrep-rango")?.value ?? 90);
   const desde = dias ? new Date(Date.now() - dias * 864e5) : new Date(0);
-  const movs = state.stk.movs.filter(m => new Date(m.created_at) >= desde && !esServId(m.producto_id));
+  const movs = (state.stk.movsRep || state.stk.movs).filter(m => new Date(m.created_at) >= desde && !esServId(m.producto_id));
   const admin = state.perfil?.rol === "admin";
   const tc = stkTC();
   const ing = movs.filter(m => m.tipo === "ingreso").reduce((s,m) => s + Number(m.cantidad), 0);
@@ -6918,20 +6999,33 @@ function exportarPDF(desde, hasta, nombre){
 /* ---------------- BACKUP COMPLETO ---------------- */
 async function exportarBackup(){
   if (typeof XLSX === "undefined") return toast("La librería de Excel todavía está cargando. Probá en unos segundos.", "error");
-  toast("Preparando backup…");
+  toast("Preparando backup… puede tardar unos segundos.");
   try {
-    const etoT = ["eto_socios","eto_lineas","eto_lotes","eto_lote_items","eto_aportes","eto_liquidaciones","eto_liq_pagos","eto_com_liq","eto_com_pagos"];
-    const etoR = await Promise.all(etoT.map(t => sb.from(t).select("*")));
-    const [prod, cli, ven, items, movs, comp, abo, presu, cats, perf] = await Promise.all([
-      sb.from("productos").select("*").order("id"),
-      sb.from("clientes").select("*").order("id"),
-      sb.from("ventas").select("*").order("id"),
-      sb.from("venta_items").select("*").order("id"),
-      sb.from("movimientos_stock").select("*").order("id"),
-      sb.from("compras").select("*").order("id"),
-      sb.from("abonos").select("*").order("id"),
-      sb.from("presupuestos").select("*").order("id"),
-      sb.from("categorias").select("*").order("id"),
+    // Todas las tablas del CRM, COMPLETAS (antes cada hoja se cortaba en 1000 filas y faltaban
+    // gastos, finanzas, El Estuario, leads, pedidos y reservas). Si una tabla no existe o no hay
+    // permiso, se saltea y se avisa al final.
+    const TABLAS = [
+      ["productos", "Productos"], ["categorias", "Categorias"], ["clientes", "Clientes"], ["leads", "Leads"],
+      ["ventas", "Ventas"], ["venta_items", "Venta items"], ["abonos", "Abonos"], ["presupuestos", "Presupuestos"],
+      ["movimientos_stock", "Movimientos stock"], ["stock_pedidos", "Pedidos proveedores"], ["stock_reservas", "Reservas"],
+      ["compras", "Inversiones"], ["gastos", "Gastos"],
+      ["fin_cuentas", "Fin cuentas"], ["fin_movimientos", "Fin movimientos"], ["fin_cc", "Fin ctas corrientes"],
+      ["fin_destinos", "Fin destinos"], ["fin_config", "Fin config"], ["com_liquidaciones", "Comisiones liquidaciones"],
+      ["est_proyectos", "Estuario proyectos"], ["est_costos", "Estuario costos"], ["est_ventas", "Estuario ventas"],
+      ["est_leads", "Estuario leads"], ["est_liquidaciones", "Estuario liquidaciones"],
+      ["eto_socios", "Estopium socios"], ["eto_lineas", "Estopium lineas"], ["eto_lotes", "Estopium lotes"],
+      ["eto_lote_items", "Estopium lote items"], ["eto_aportes", "Estopium aportes"], ["eto_liquidaciones", "Estopium liquidaciones"],
+      ["eto_liq_pagos", "Estopium liq pagos"], ["eto_com_liq", "Estopium com liq"], ["eto_com_pagos", "Estopium com pagos"],
+      ["eto_informes", "Estopium informes"], ["configuracion", "Configuracion"], ["imp_config", "Impuestos config"],
+      ["imp_metodos", "Impuestos metodos"], ["auditoria", "Auditoria"]
+    ];
+    const traerTabla = async t => {
+      let r = await traerTodo(() => sb.from(t).select("*").order("id"));
+      if (r.error && /column/i.test(r.error.message)) r = await traerTodo(() => sb.from(t).select("*"));   // tabla sin columna id
+      return r;
+    };
+    const [res, perf] = await Promise.all([
+      Promise.all(TABLAS.map(([t]) => traerTabla(t))),
       sb.from("perfiles").select("id,nombre,email,rol,activo").order("nombre")
     ]);
     const plano = rows => (rows || []).map(r => {
@@ -6939,20 +7033,16 @@ async function exportarBackup(){
       for (const k in r) o[k] = (r[k] !== null && typeof r[k] === "object") ? JSON.stringify(r[k]) : r[k];
       return o;
     });
-    descargarXLSX([
-      { nombre: "Productos", filas: plano(prod.data) },
-      { nombre: "Clientes", filas: plano(cli.data) },
-      { nombre: "Ventas", filas: plano(ven.data) },
-      { nombre: "Venta items", filas: plano(items.data) },
-      { nombre: "Movimientos stock", filas: plano(movs.data) },
-      { nombre: "Compras", filas: plano(comp.data) },
-      { nombre: "Abonos", filas: plano(abo.data) },
-      { nombre: "Presupuestos", filas: plano(presu.data) },
-      { nombre: "Categorias", filas: plano(cats.data) },
-      { nombre: "Equipo", filas: plano(perf.data) },
-      ...etoT.map((t, i) => ({ nombre: t.replace("eto_", "Estopium ").replace(/_/g, " ").slice(0, 31), filas: plano(etoR[i].data) }))
-    ], "biotopium-backup-" + hoyISO());
-    toast("Backup descargado. Guardalo en un lugar seguro.", "ok");
+    const hojas = [], faltan = [];
+    TABLAS.forEach(([t, nombre], i) => {
+      if (res[i].error) faltan.push(t);
+      else hojas.push({ nombre: nombre.slice(0, 31), filas: plano(res[i].data) });
+    });
+    hojas.push({ nombre: "Equipo", filas: plano(perf.data) });
+    descargarXLSX(hojas, "biotopium-backup-" + hoyISO());
+    const filas = hojas.reduce((t, h) => t + h.filas.length, 0);
+    toast(`Backup descargado: ${hojas.length} hojas, ${filas.toLocaleString("es-AR")} filas.` +
+      (faltan.length ? ` No se pudieron leer: ${faltan.join(", ")}.` : " Guardalo en un lugar seguro."), faltan.length ? "error" : "ok");
   } catch (e){
     toast("No se pudo generar el backup: " + e.message, "error");
   }
@@ -6995,7 +7085,7 @@ async function cargarGastos(){
       GASTO_METODOS.map(([v,n]) => `<option value="${v}">${n}</option>`).join("");
   }
   if (!$("gastos-mes").value) $("gastos-mes").value = hoyISO().slice(0,7);
-  const { data, error } = await sb.from("gastos").select("*").order("fecha", { ascending:false }).limit(1000);
+  const { data, error } = await traerTodo(() => sb.from("gastos").select("*").order("fecha", { ascending:false }).order("id", { ascending:false }), 10000);
   if (error){ $("gastos-tabla").innerHTML = `<div class="vacio"><b>No se pudieron cargar los gastos</b>${esc(error.message)}</div>`; return; }
   state.gastos = data || [];
   renderGastos();
@@ -7479,7 +7569,7 @@ async function cargarFinanzas(){
   $("fin-cuerpo").innerHTML = '<div class="cargando">Cargando finanzas…</div>';
   const [ctas, movs, cc] = await Promise.all([
     sb.from("fin_cuentas").select("*").order("created_at"),
-    sb.from("fin_movimientos").select("*").order("fecha", { ascending:false }).limit(2000),
+    traerTodo(() => sb.from("fin_movimientos").select("*").order("fecha", { ascending:false }).order("id", { ascending:false }), 20000),
     sb.from("fin_cc").select("*").order("created_at", { ascending:false }).limit(500)
   ]);
   const err = ctas.error || movs.error || cc.error;
@@ -8651,7 +8741,6 @@ const etoNomLinea = l => (ETO_LINEAS[l] || {}).n || "Otro";
 const etoColLinea = l => (ETO_LINEAS[l] || {}).c || "#8B9BB4";
 const etoEsAdmin = () => state.perfil?.rol === "admin";
 const etoEsSocio = () => state.perfil?.rol === "socio_estopium" || !!state.perfil?.eto_socio;
-const etoPuedeVer = () => etoEsAdmin() || etoEsSocio();
 const etoEsProd = id => !!(state.productosTodos || state.productos || []).find(p => p.id === id && p.estopium);
 const etoMesK = d => diaLocal(d).slice(0, 7);
 const etoNomMes = k => { const [y, m] = k.split("-").map(Number); return new Date(y, m - 1, 15).toLocaleDateString("es-AR", { month: "short", year: "2-digit" }).replace(".", ""); };
@@ -8666,7 +8755,7 @@ async function cargarEstopium(){
   etoTab(state.eto.tab || "resumen");
 }
 async function etoCargarDatos(){
-  const { data, error } = await sb.rpc("eto_datos");
+  const { data, error } = await etoDatosRPC(true);
   if (error){
     const falta = /eto_datos|schema cache|does not exist|function/i.test(error.message);
     $("eto-cuerpo").innerHTML = `<div class="vacio"><b>${falta ? "Falta correr la migración" : "No se pudo cargar Estopium"}</b>${
@@ -8742,9 +8831,15 @@ function etoRenderResumen(){
   const prevK = etoMesK(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 15));
   const mes = E.vivas.filter(l => l.mes === mesK), prev = E.vivas.filter(l => l.mes === prevK);
   const fac = etoSum(mes, "ingreso"), facP = etoSum(prev, "ingreso");
-  const varPct = facP > 0 ? Math.round((fac - facP) / facP * 100) : null;
+  // Variación contra el mismo tramo del mes anterior (del 1 al día de hoy), no contra el mes entero
+  const diaHoy = hoyISO().slice(8, 10);
+  const facPT = etoSum(prev.filter(l => l.dia.slice(8, 10) <= diaHoy), "ingreso");
+  const varPct = facPT > 0 ? Math.round((fac - facPT) / facPT * 100) : null;
   const uni = etoSum(mes, "cantidad"), kg = mes.reduce((s, l) => s + l.kg, 0);
   const mn = etoSum(mes, "margen_neto"), com = etoSum(mes, "comision"), gs = etoSum(mes, "ganancia_socios");
+  // Margen bruto = facturado − costo de la mercadería (antes de impuestos). Margen neto = después de IVA, IIBB, medio de pago y Ganancias.
+  const cst = etoSum(mes, "costo"), mb = fac - cst, imp = etoSum(mes, "impuestos");
+  const mbP = facP - etoSum(prev, "costo"), mnP = etoSum(prev, "margen_neto");
   const liqb = E.vivas.filter(etoLiquidable);
   const pend = etoSum(liqb, "a_socios");
   const sinCobrar = E.vivas.filter(l => !l.cobrada);
@@ -8778,16 +8873,19 @@ function etoRenderResumen(){
     <div class="grid-metricas eto-grid">
       <div class="metrica eto-m" style="padding-bottom:34px"><div class="icono">💰</div><div class="rotulo">Facturado del mes</div>
         <div class="valor num">${fmtARS.format(fac)}</div>
-        <div class="extra" style="color:${varPct === null ? "var(--gris)" : varPct >= 0 ? "var(--ok)" : "var(--rojo)"}">${varPct === null ? "Sin datos del mes anterior" : (varPct >= 0 ? "▲ " : "▼ ") + Math.abs(varPct) + "% vs. mes anterior"}</div>${spark}</div>
-      <div class="metrica eto-m" data-g="b"><div class="icono">🫙</div><div class="rotulo">Tarros vendidos</div>
-        <div class="valor num">${uni.toLocaleString("es-AR")}</div>
-        <div class="extra">${etoKg(kg)} de alimento · ${new Set(mes.map(l => l.venta_id)).size} venta(s)</div></div>
+        <div class="extra" style="color:${varPct === null ? "var(--gris)" : varPct >= 0 ? "var(--ok)" : "var(--rojo)"}">${varPct === null ? "Sin datos del mes anterior" : (varPct >= 0 ? "▲ " : "▼ ") + Math.abs(varPct) + `% vs. 1–${+diaHoy} ${etoNomMes(prevK).split(" ")[0]}`}</div>${spark}</div>
+      <div class="metrica eto-m ${mb >= 0 ? "ok" : "alerta"}" data-g="b"><div class="icono">📊</div><div class="rotulo">Margen bruto</div>
+        <div class="valor num">${fmtARS.format(mb)}</div>
+        <div class="extra">${etoPct(mb, fac)}% de lo facturado · antes de impuestos${etoVarPts(mb, fac, mbP, facP)}</div></div>
       <div class="metrica eto-m ${mn >= 0 ? "ok" : "alerta"}" data-g="b"><div class="icono">📈</div><div class="rotulo">Margen neto</div>
         <div class="valor num">${fmtARS.format(mn)}</div>
-        <div class="extra">${etoPct(mn, fac)}% de lo facturado · después de impuestos</div></div>
+        <div class="extra">${etoPct(mn, fac)}% de lo facturado · impuestos ${fmtARS.format(imp)}${etoVarPts(mn, fac, mnP, facP)}</div></div>
       <div class="metrica eto-m" data-g="c"><div class="icono">🤝</div><div class="rotulo">Ganancia socios</div>
         <div class="valor num">${fmtARS.format(gs)}</div>
         <div class="extra">Comisiones ${E.pct}%: ${fmtARS.format(com)}</div></div>
+      <div class="metrica eto-m" data-g="b"><div class="icono">🫙</div><div class="rotulo">Tarros vendidos</div>
+        <div class="valor num">${uni.toLocaleString("es-AR")}</div>
+        <div class="extra">${etoKg(kg)} de alimento · ${new Set(mes.map(l => l.venta_id)).size} venta(s)</div></div>
       <div class="metrica eto-m ${pend > 0.5 ? "alerta" : ""}" data-g="${pend > 0.5 ? "d" : "b"}" style="cursor:pointer" onclick="etoTab('liquidacion')">
         <div class="icono">⚖️</div><div class="rotulo">A liquidar</div>
         <div class="valor num">${fmtARS.format(pend)}</div>
@@ -8798,9 +8896,10 @@ function etoRenderResumen(){
       <div class="metrica eto-m ${cob !== null && cob < 20 ? "alerta" : ""}" data-g="${cob !== null && cob < 20 ? "d" : "b"}"><div class="icono">⏳</div><div class="rotulo">Cobertura</div>
         <div class="valor num">${cob === null ? "—" : Math.round(cob) + " días"}</div>
         <div class="extra">${uni30 ? `al ritmo de ${(uni30 / 30).toFixed(1).replace(".", ",")} tarros/día` : "Sin ventas en 30 días"}${alertas ? ` · ${alertas} presentación(es) en alerta` : ""}</div></div>
-      <div class="metrica eto-m" data-g="b"><div class="icono">🏪</div><div class="rotulo">Comercios</div>
-        <div class="valor num">${comercios90}</div>
-        <div class="extra">activos: compraron en los últimos 90 días</div></div>
+    </div>
+    <div class="grid-2" style="margin-bottom:16px">
+      <div class="card"><h3>Del facturado a la ganancia <span class="eto-h3-sub">· mes en curso</span></h3>${etoCascada(mes)}</div>
+      <div class="card"><h3>Márgenes por mes <span class="eto-h3-sub">· últimos 6 meses</span></h3>${etoMargenesMeses()}</div>
     </div>
     <div class="grid-2" style="margin-bottom:16px">
       <div class="card"><h3>Ventas por mes <span class="eto-h3-sub">· últimos 6 meses</span></h3>${etoGrafMeses()}</div>
@@ -8808,26 +8907,90 @@ function etoRenderResumen(){
     </div>
     <div class="grid-2" style="margin-bottom:16px">
       <div class="card"><h3>Canal del mes</h3>${etoDonaCanal(mes)}</div>
-      <div class="card"><h3>Top comercios <span class="eto-h3-sub">· 90 días</span></h3>${etoTopClientes(d90)}</div>
+      <div class="card"><h3>Top comercios <span class="eto-h3-sub">· 90 días · ${comercios90} activo${comercios90 === 1 ? "" : "s"}</span></h3>${etoTopClientes(d90)}</div>
     </div>
     <div class="card" style="margin-bottom:16px"><h3>Stock por presentación</h3>${etoStockGrid()}</div>
     <div class="card"><h3>Últimas ventas</h3>${etoUltimas()}</div>`;
+}
+/* Variación de un margen contra el mes anterior, en puntos de % sobre lo facturado */
+function etoVarPts(a, fa, b, fb){
+  if (!(fa > 0) || !(fb > 0)) return "";
+  const d = Math.round((a / fa - b / fb) * 100);
+  if (!d) return ' · <span style="color:var(--gris)">igual que el mes ant.</span>';
+  return ` · <span style="color:${d > 0 ? "var(--ok)" : "var(--rojo)"}">${d > 0 ? "▲" : "▼"} ${Math.abs(d)} pt${Math.abs(d) === 1 ? "" : "s"} vs. mes ant.</span>`;
+}
+/* Cascada: facturado → margen bruto → margen neto → ganancia de los socios (mismos campos que calcula eto_calc) */
+function etoCascada(L){
+  const fac = etoSum(L, "ingreso");
+  if (!L.length || fac <= 0) return '<div class="vacio" style="padding:24px"><b>Sin ventas este mes</b>La cascada aparece con la primera venta.</div>';
+  const f = x => fmtARS.format(x), p = x => `<small style="color:var(--gris);font-weight:400;margin-left:6px">${etoPct(x, fac)}%</small>`;
+  const cst = etoSum(L, "costo"), mb = fac - cst;
+  const iva = etoSum(L, "iva"), iibb = etoSum(L, "iibb"), fee = etoSum(L, "fee"), gan = etoSum(L, "ganancias");
+  const mn = etoSum(L, "margen_neto"), com = etoSum(L, "comision"), gs = etoSum(L, "ganancia_socios");
+  const col = v => `color:${v >= 0 ? "var(--ok)" : "var(--rojo)"}`;
+  const menos = (txt, v) => `<div class="fila-total" style="font-size:13.5px"><span style="color:var(--gris)">− ${txt}</span><span class="num">− ${f(v)}${p(v)}</span></div>`;
+  const sub = (txt, v) => `<div class="fila-total grande" style="font-size:16.5px"><span>${txt}</span><span class="num" style="${col(v)}">${f(v)}${p(v)}</span></div>`;
+  // Barra de composición: en qué se va cada peso facturado
+  const seg = [["Costo", cst, "#8C6A3E"], ["Impuestos", iva + iibb + fee + gan, "#B4541F"], ["Comisiones", com, "#F0A23B"], ["Socios", gs, "#4F8C3C"]]
+    .map(([n, v, c]) => [n, Math.max(0, v), c]).filter(x => x[1] > 0);
+  const tot = seg.reduce((s, x) => s + x[1], 0) || 1;
+  const barra = `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;margin:2px 0 6px">${
+      seg.map(([n, v, c]) => `<div title="${n}: ${f(v)} (${etoPct(v, fac)}%)" style="flex:${v / tot};background:${c}"></div>`).join("")}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--gris);margin-bottom:10px">${
+      seg.map(([n, v, c]) => `<span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${c};margin-right:5px"></span>${n} ${etoPct(v, fac)}%</span>`).join("")}</div>`;
+  return barra + `<div class="totales" style="border-top:0;padding-top:0">
+      <div class="fila-total"><span>Facturado <small style="color:var(--gris)">(sin envío, neto de descuentos)</small></span><b class="num">${f(fac)}</b></div>
+      ${menos("Costo de la mercadería", cst)}
+      ${sub("Margen bruto", mb)}
+      ${menos("IVA", iva)}
+      ${menos("IIBB", iibb)}
+      ${fee > 0.5 ? menos("Comisión del medio de pago", fee) : ""}
+      ${menos("Ganancias", gan)}
+      ${sub("Margen neto", mn)}
+      ${menos(`Comisión comerciales (${state.eto.pct}% del margen neto)`, com)}
+      <div class="fila-total"><span><b>Ganancia para los socios</b></span><b class="num" style="${col(gs)}">${f(gs)}${p(gs)}</b></div>
+    </div>
+    ${iva + iibb + gan < 0.5 ? '<p style="font-size:12px;color:var(--gris);margin-top:8px">Este mes todo se cobró en efectivo: no hay impuestos, margen bruto y neto coinciden.</p>' : ""}`;
+}
+/* Tabla de márgenes de los últimos 6 meses (bruto y neto, en $ y % sobre lo facturado) */
+function etoMargenesMeses(){
+  const E = state.eto, hoy = new Date(), meses = [];
+  for (let i = 5; i >= 0; i--){
+    const k = etoMesK(new Date(hoy.getFullYear(), hoy.getMonth() - i, 15));
+    meses.push({ k, fac: 0, mb: 0, mn: 0 });
+  }
+  E.vivas.forEach(l => { const b = meses.find(x => x.k === l.mes); if (!b) return;
+    b.fac += etoN(l.ingreso); b.mb += etoN(l.ingreso) - etoN(l.costo); b.mn += etoN(l.margen_neto); });
+  if (meses.every(b => !b.fac)) return '<div class="vacio" style="padding:24px"><b>Sin ventas todavía</b>La tabla aparece con la primera venta.</div>';
+  const pc = (v, f) => f > 0 ? `<small style="color:${v >= 0 ? "var(--gris)" : "var(--rojo)"}">${etoPct(v, f)}%</small>` : "";
+  const T = meses.reduce((t, b) => ({ fac: t.fac + b.fac, mb: t.mb + b.mb, mn: t.mn + b.mn }), { fac: 0, mb: 0, mn: 0 });
+  return `<div class="tabla-wrap" style="box-shadow:none"><table><thead><tr>
+      <th>Mes</th><th class="der">Facturado</th><th class="der">Margen bruto</th><th class="der">Margen neto</th></tr></thead><tbody>
+    ${meses.slice().reverse().map(b => `<tr>
+      <td>${etoNomMes(b.k)}</td>
+      <td class="der num">${b.fac ? fmtARS.format(b.fac) : "—"}</td>
+      <td class="der num">${b.fac ? `${fmtARS.format(b.mb)} ${pc(b.mb, b.fac)}` : "—"}</td>
+      <td class="der num">${b.fac ? `<b>${fmtARS.format(b.mn)}</b> ${pc(b.mn, b.fac)}` : "—"}</td></tr>`).join("")}
+    <tr class="eto-total"><td><b>6 meses</b></td><td class="der num"><b>${fmtARS.format(T.fac)}</b></td>
+      <td class="der num"><b>${fmtARS.format(T.mb)}</b> ${pc(T.mb, T.fac)}</td><td class="der num"><b>${fmtARS.format(T.mn)}</b> ${pc(T.mn, T.fac)}</td></tr>
+    </tbody></table></div>`;
 }
 function etoGrafMeses(){
   const E = state.eto, hoy = new Date();
   const meses = [];
   for (let i = 5; i >= 0; i--){
     const k = etoMesK(new Date(hoy.getFullYear(), hoy.getMonth() - i, 15));
-    meses.push({ k, com: 0, pub: 0, mn: 0 });
+    meses.push({ k, com: 0, pub: 0, mn: 0, mb: 0 });
   }
   E.vivas.forEach(l => { const b = meses.find(x => x.k === l.mes); if (!b) return;
-    if (l.canal === "comercios") b.com += etoN(l.ingreso); else b.pub += etoN(l.ingreso); b.mn += etoN(l.margen_neto); });
+    if (l.canal === "comercios") b.com += etoN(l.ingreso); else b.pub += etoN(l.ingreso);
+    b.mn += etoN(l.margen_neto); b.mb += etoN(l.ingreso) - etoN(l.costo); });
   const max = Math.max(1, ...meses.map(b => b.com + b.pub));
   if (meses.every(b => !b.com && !b.pub)) return '<div class="vacio" style="padding:24px"><b>Sin ventas todavía</b>El gráfico aparece con la primera venta.</div>';
   const W = 600, H = 200, base = 165, bw = 52;
   const barras = meses.map((b, i) => {
     const x = 30 + i * 95, hc = b.com / max * 140, hp = b.pub / max * 140;
-    return `<g><title>${etoNomMes(b.k)} · Comercios ${fmtARS.format(b.com)} · Público ${fmtARS.format(b.pub)} · Margen neto ${fmtARS.format(b.mn)}</title>
+    return `<g><title>${etoNomMes(b.k)} · Comercios ${fmtARS.format(b.com)} · Público ${fmtARS.format(b.pub)} · Margen bruto ${fmtARS.format(b.mb)} · Margen neto ${fmtARS.format(b.mn)}</title>
       <rect x="${x}" y="${(base - hp).toFixed(1)}" width="${bw}" height="${hp.toFixed(1)}" rx="5" fill="${ETO_CANAL_COL.publico}"/>
       <rect x="${x}" y="${(base - hp - hc).toFixed(1)}" width="${bw}" height="${hc.toFixed(1)}" rx="5" fill="${ETO_CANAL_COL.comercios}"/>
       ${b.com + b.pub ? `<text x="${x + bw / 2}" y="${(base - hp - hc - 6).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="var(--gris)" class="num">${estAbrev(b.com + b.pub)}</text>` : ""}
@@ -9644,6 +9807,8 @@ const ETO_METR = {
   ingreso:  { n: "Facturado",       agg: g => etoSum(g, "ingreso"), $: true },
   ticket:   { n: "Ticket promedio", agg: g => { const v = new Set(g.map(l => l.venta_id)).size; return v ? etoSum(g, "ingreso") / v : 0; }, $: true },
   costo:    { n: "Costo",           agg: g => etoSum(g, "costo"), $: true },
+  bruto:    { n: "Margen bruto",    agg: g => etoSum(g, "ingreso") - etoSum(g, "costo"), $: true },
+  bruto_pct:{ n: "Margen bruto %",  agg: g => etoPct(etoSum(g, "ingreso") - etoSum(g, "costo"), etoSum(g, "ingreso")), pct: true },
   impuestos:{ n: "Impuestos",       agg: g => etoSum(g, "impuestos"), $: true },
   margen:   { n: "Margen neto",     agg: g => etoSum(g, "margen_neto"), $: true },
   margen_pct:{ n: "Margen neto %",  agg: g => etoPct(etoSum(g, "margen_neto"), etoSum(g, "ingreso")), pct: true },
@@ -9654,7 +9819,7 @@ const ETO_METR = {
 const ETO_PRESETS = [
   { id: "p_presentacion", nombre: "Ventas por presentación", cfg: { dims: ["producto"], metr: ["tarros", "kg", "ingreso", "margen", "margen_pct"], periodo: "90d" } },
   { id: "p_alimento",     nombre: "Ventas por alimento",     cfg: { dims: ["alimento"], metr: ["tarros", "kg", "ingreso", "margen", "margen_pct"], periodo: "90d" } },
-  { id: "p_mensual",      nombre: "Evolución mensual",       cfg: { dims: ["mes"], metr: ["ingreso", "costo", "impuestos", "comision", "ganancia", "margen_pct"], periodo: "anio" } },
+  { id: "p_mensual",      nombre: "Evolución mensual",       cfg: { dims: ["mes"], metr: ["ingreso", "costo", "bruto", "bruto_pct", "impuestos", "margen", "margen_pct", "comision", "ganancia"], periodo: "anio" } },
   { id: "p_comercios",    nombre: "Comercios (mayoristas)",  cfg: { dims: ["cliente"], metr: ["ventas", "tarros", "ingreso", "ticket", "margen_pct"], periodo: "90d", canal: "comercios" } },
   { id: "p_comerciales",  nombre: "Por comercial",           cfg: { dims: ["comercial"], metr: ["ventas", "tarros", "ingreso", "margen", "comision"], periodo: "mes" } },
   { id: "p_canal",        nombre: "Canal × alimento",        cfg: { dims: ["canal", "alimento"], metr: ["tarros", "ingreso", "margen", "margen_pct"], periodo: "90d" } },
@@ -9931,6 +10096,16 @@ async function etoGuardarConfig(){
 }
 
 /* ================= INTEGRACIÓN CON EL RESTO DEL CRM ================= */
+/* eto_datos se pedía hasta 3 veces por pantalla (Inicio, Comisiones y la solapa). Ahora se comparte
+   durante 30 s; la solapa (y su botón Actualizar) y cada venta nueva fuerzan una lectura fresca. */
+let _etoDatosP = null, _etoDatosT = 0;
+function etoDatosRPC(forzar){
+  if (forzar || !_etoDatosP || Date.now() - _etoDatosT > 30000){
+    _etoDatosT = Date.now();
+    _etoDatosP = (async () => { const r = await sb.rpc("eto_datos"); if (r.error) _etoDatosP = null; return r; })();
+  }
+  return _etoDatosP;
+}
 /* Ganancia de Biotopium sin la parte de los socios (Inicio y Reportes) */
 async function etoCargarAjustes(desde){
   if (state.perfil?.rol !== "admin") return;
@@ -9943,7 +10118,7 @@ const etoAjuste = v => etoN(state.etoAj && state.etoAj[v.id]);
 async function renderDashEstopium(){
   const cont = $("dash-eto");
   if (!cont) return;
-  const { data, error } = await sb.rpc("eto_datos");
+  const { data, error } = await etoDatosRPC();
   if (error){
     cont.innerHTML = /eto_datos|schema cache|function/i.test(error.message)
       ? '<div class="vacio" style="padding:20px"><b>Módulo sin instalar</b><span style="font-size:13px">Corré migracion-estopium.sql en Supabase.</span></div>'
@@ -9982,7 +10157,7 @@ async function renderDashEstopium(){
 async function etoComisionesPanel(){
   const cont = $("com-eto");
   if (!cont || !state.com) return;
-  const { data, error } = await sb.rpc("eto_datos");
+  const { data, error } = await etoDatosRPC();
   if (error){ cont.innerHTML = ""; return; }
   const { desde, hasta, vend } = state.com;
   const admin = data.rol === "admin";
