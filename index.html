@@ -445,7 +445,7 @@ body.oscuro .chip.eto{background:#3A2416;color:#F2B27A}
 tr.eto-total td{background:var(--superficie-2);border-top:1.5px solid var(--linea)}
 .eto-grid{grid-template-columns:repeat(auto-fit,minmax(215px,1fr))}
 .metrica .spark{width:100%}
-.metrica.eto-m .rotulo{padding-right:46px}
+.metrica .rotulo{padding-right:46px}
 .eto-tabla{font-size:13.5px}
 .eto-tabla th,.eto-tabla td{padding:10px 11px;white-space:nowrap}
 .eto-cli{display:inline-block;max-width:170px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
@@ -522,7 +522,7 @@ tr.eto-total td{background:var(--superficie-2);border-top:1.5px solid var(--line
       </div>
       <div class="grid-2" style="margin-top:16px">
         <div class="card" id="dash-eto-card"><h3>Estopium <span class="eto-h3-sub">· alimentos propios, mes actual</span></h3><div id="dash-eto"></div></div>
-        <div class="card"><h3>Stock bajo</h3><div id="dash-stockbajo"></div></div>
+        <div class="card"><h3>Bajo mínimo</h3><div id="dash-stockbajo"></div></div>
       </div>
     </section>
 
@@ -1877,7 +1877,12 @@ async function renderDashboard(){
   const saldoTotal = okCC.reduce((s,v) => s + saldoARS(v), 0);
   const abonoTotal = (abonosAll || []).reduce((s,a) => s + Number(a.monto), 0);
   const porCobrar = Math.max(0, saldoTotal - abonoTotal);
-  const stockBajo = state.productos.filter(p => p.activo && !esServ(p) && p.stock <= p.stock_minimo);
+  // Misma regla que la solapa Stock: "bajo mínimo" solo cuenta productos con mínimo cargado (> 0).
+  // Antes un producto con stock 0 y mínimo 0 contaba como "bajo" y el número se inflaba con todo el catálogo agotado.
+  const activosStk = state.productos.filter(p => p.activo && !esServ(p));
+  const conMinimo = activosStk.filter(p => Number(p.stock_minimo) > 0);
+  const stockBajo = conMinimo.filter(p => Number(p.stock) <= Number(p.stock_minimo));
+  const sinStockN = activosStk.filter(p => Number(p.stock) <= 0).length;
   const esAdmin = state.perfil.rol === "admin";
 
   // Sparkline de facturación (últimos 30 días)
@@ -1905,9 +1910,9 @@ async function renderDashboard(){
     <div class="metrica ok" data-g="b"><div class="icono">📈</div><div class="rotulo">Ganancia estimada</div>
       <div class="valor num">${esAdmin ? fmtARS.format(ganMes) : "—"}</div>
       <div class="extra">${esAdmin ? `Rentabilidad ${rentab}% · neta de IVA, IIBB y tarjeta (${fmtARS.format(impMes)})${ganEst ? `<br>incluye tu 50% del Estuario ${fmtARS.format(ganEst)}` : ""}` : "Visible para admin"}</div></div>
-    <div class="metrica ${neto >= 0 ? "ok" : "alerta"}" data-g="${neto >= 0 ? "b" : "d"}"><div class="icono">🧮</div><div class="rotulo">Resultado neto del mes</div>
+    <div class="metrica ${neto >= 0 ? "ok" : "alerta"}" data-g="${neto >= 0 ? "b" : "d"}"><div class="icono">🧮</div><div class="rotulo">Resultado neto</div>
       <div class="valor num">${esAdmin ? fmtARS.format(neto) : "—"}</div>
-      <div class="extra">${esAdmin ? "Ganancia − mermas − gastos" : "Visible para admin"}</div></div>
+      <div class="extra">${esAdmin ? `Ganancia − mermas y consumo interno (${fmtARS.format(mermasMes)}) − gastos` : "Visible para admin"}</div></div>
     <div class="metrica ${invMes ? "alerta" : ""}" data-g="c"><div class="icono">📦</div><div class="rotulo">Invertido en compras</div>
       <div class="valor num">${esAdmin ? fmtARS.format(invMes) : "—"}</div>
       <div class="extra">${esAdmin ? "Productos / stock adquirido este mes" : "Visible para admin"}</div></div>
@@ -1928,9 +1933,9 @@ async function renderDashboard(){
     <div class="metrica ok" data-g="c"><div class="icono">💬</div><div class="rotulo">Leads activos</div>
       <div class="valor num">${(leadsAct || []).length}</div>
       <div class="extra">En seguimiento</div></div>
-    <div class="metrica ${stockBajo.length ? "alerta" : ""}" data-g="${stockBajo.length ? "d" : "b"}"><div class="icono">⚠️</div><div class="rotulo">Stock bajo</div>
+    <div class="metrica ${stockBajo.length ? "alerta" : ""}" data-g="${stockBajo.length ? "d" : "b"}" style="cursor:pointer" onclick="nav('productos')"><div class="icono">⚠️</div><div class="rotulo">Bajo mínimo</div>
       <div class="valor num">${stockBajo.length}</div>
-      <div class="extra">${stockBajo.length ? "Productos para reponer" : "Todo en orden"}</div></div>`;
+      <div class="extra">${conMinimo.length ? (stockBajo.length ? "Productos para reponer" : "Todo sobre su mínimo") : "Sin mínimos cargados"} · ${sinStockN} sin stock</div></div>`;
 
   renderDonaTipo(mesActual);
   renderTortaCategorias(mesActual.map(v => v.id));
@@ -1961,7 +1966,7 @@ async function renderDashboard(){
            <span style="font-size:14px">${esc(p.nombre)}</span>
            <span class="chip ${p.stock <= 0 ? "rojo" : "alerta"}">${p.stock <= 0 ? "Sin stock" : p.stock + " u."}</span>
          </div>`).join("")
-    : '<div class="vacio" style="padding:24px"><b>Sin alertas</b>Ningún producto por debajo del mínimo.</div>';
+    : `<div class="vacio" style="padding:24px"><b>Sin alertas</b>${conMinimo.length ? "Ningún producto por debajo del mínimo." : "Cargá el stock mínimo en los productos que no pueden faltar y van a aparecer acá."}</div>`;
 
   // Top del mes por ítems
   const idsMes = mesActual.map(v => v.id);
