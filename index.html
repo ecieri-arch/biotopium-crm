@@ -543,6 +543,9 @@ tr.eto-total td{background:var(--superficie-2);border-top:1.5px solid var(--line
           <option value="minorista">Minorista</option><option value="mayorista">Mayorista</option></select>
         <select id="ventas-filtro-saldo"><option value="">Pagas y con saldo</option>
           <option value="saldo">Solo con saldo pendiente</option></select>
+        <label title="Ventas solo de alimento Estopium o cargadas por usuarios que no cuentan para Biotopium. Se ven y se operan desde la solapa Estopium; nunca suman a los totales de esta pantalla."
+          style="display:flex;align-items:center;gap:7px;font-size:13.5px;color:var(--gris);white-space:nowrap;cursor:pointer">
+          <input type="checkbox" id="ventas-incl-eto" style="width:17px;height:17px;accent-color:var(--agua)"> Ver también las de Estopium</label>
       </div>
       <div class="filtros rango-liq" style="margin-top:-6px">
         <div class="field"><label>Período</label>
@@ -866,7 +869,7 @@ tr.eto-total td{background:var(--superficie-2);border-top:1.5px solid var(--line
         <h3 style="display:flex;justify-content:space-between;align-items:center;gap:10px">Equipo
           <button class="btn btn-chico btn-primario" onclick="abrirNuevoUsuario()" style="font-family:'DM Sans',sans-serif">+ Nuevo usuario</button></h3>
         <p style="color:var(--gris);font-size:13.5px;margin-bottom:12px">
-          Alta, rol, contraseña y baja del equipo. Desactivar conserva el historial; eliminar solo se permite sin ventas registradas.</p>
+          Alta, rol, contraseña y baja del equipo. Desactivar conserva el historial; eliminar solo se permite sin ventas registradas. “Cuenta para Biotopium” en No: lo que cargue ese usuario no suma a la facturación ni a los reportes de Biotopium (el alimento Estopium sigue yendo a Estopium; la plata sigue entrando a la caja).</p>
         <div style="overflow:auto" id="cfg-usuarios"></div>
       </div>
       <div class="card">
@@ -1084,7 +1087,8 @@ function impVentaARS(v){
 }
 const gananciaBrutaARS = v => ventaARS(v) * (Number(v.margen_pct) || 0) / 100;
 /* Ganancia neta de IVA, IIBB y tarjeta. Sin margen cargado no hay ganancia que estimar. */
-const gananciaARS = v => (Number(v.margen_pct) || 0) > 0 ? gananciaBrutaARS(v) - impVentaARS(v) - etoAjuste(v) : 0;
+const gananciaARS = v => { const o = v._orig || v;   // siempre sobre la venta entera (ver bioVenta)
+  return !bioFuera(o) && (Number(o.margen_pct) || 0) > 0 ? gananciaBrutaARS(o) - impVentaARS(o) - etoAjuste(o) : 0; };
 /* Las líneas de alimento Estopium suman a la facturación (la plata entra a Biotopium) pero su ganancia es de
    los socios: etoAjuste (cargado por etoCargarAjustes) la descuenta. Biotopium solo retiene la comisión que paga. */
 async function cargarImp(){
@@ -1668,7 +1672,7 @@ async function renderTortaCategorias(idsVentas){
   const porCat = {};
   (items || []).forEach(it => {
     const p = (state.productosTodos || state.productos).find(x => x.id === it.producto_id);
-    if (esServ(p)) return;
+    if (esServ(p) || (p && p.estopium)) return;   // el alimento Estopium es de los socios
     const cat = p ? (state.categorias.find(c => c.id === p.categoria_id)?.nombre || "Sin categoría") : "Sin categoría";
     porCat[cat] = (porCat[cat] || 0) + Number(it.subtotal);
   });
@@ -1817,7 +1821,7 @@ async function renderDashboard(){
     traerTodo(() => sb.from("abonos").select("id,monto").order("id")),
     traerTodo(() => sb.from("gastos").select("id,fecha,monto,moneda,tipo_cambio,categoria").gte("fecha", inicioMes.toISOString().slice(0,10)).order("id"))
   ]);
-  await Promise.all([cargarProductosData(), etoCargarAjustes(inicioMesPrev)]);
+  await Promise.all([cargarProductosData(), etoCargarAjustes(inicioMesPrev), bioCargar(inicioMesPrev)]);
   // Operaciones de El Estuario del período (suman a la facturación; si falla, el Inicio sigue sin ellas)
   const est = await estOperacionesDesde(inicioMesPrev);
 
@@ -1838,8 +1842,10 @@ async function renderDashboard(){
     } }
 
   const enARS = v => v.moneda === "USD" ? v.total * (v.tipo_cambio || 1) : v.total;
-  const ok = (ventas30 || []).filter(v => v.estado === "completada");
+  // Parte de Biotopium de cada venta: sin alimento Estopium ni lo de usuarios fuera de Biotopium
+  const ok = (ventas30 || []).filter(v => v.estado === "completada").map(bioVenta).filter(v => !v._fuera);
   const mesActual = ok.filter(v => new Date(v.created_at) >= inicioMes);
+  const nMes = mesActual.filter(bioCuenta).length;
   // Comparación justa: del 1 a hoy contra el MISMO TRAMO del mes anterior (antes se comparaba contra el mes entero
   // y los primeros días del mes siempre daban "▼ 80%").
   const ahoraD = new Date(), finPrevD = new Date(inicioMes.getTime() - 1);
@@ -1857,7 +1863,7 @@ async function renderDashboard(){
   const impMes = mesActual.reduce((s,v) => s + ((Number(v.margen_pct) || 0) > 0 ? impVentaARS(v) : 0), 0);
   const ganEst = estMes.reduce((s,o) => s + o.aporte, 0);
   const ganMes = mesActual.reduce((s,v) => s + gananciaARS(v), 0) + ganEst;
-  const ticket = mesActual.length ? totBio / mesActual.length : 0;
+  const ticket = nMes ? totBio / nMes : 0;
   // Compras/gastos del mes = tabla legacy `compras` + solapa `gastos`.
   // Las categorías de inventario (mercadería) suman a lo invertido pero NO se restan del neto.
   // Inversión en compras = tabla `compras`, cargada a mano desde Reportes → "+ Inversión".
@@ -1923,7 +1929,7 @@ async function renderDashboard(){
       <div class="valor num">${fmtARS.format(porCobrar)}</div>
       <div class="extra">${porCobrar ? "Saldos de clientes pendientes" : "Todo cobrado"}</div></div>
     <div class="metrica"><div class="icono">🛒</div><div class="rotulo">Ventas del mes</div>
-      <div class="valor num">${mesActual.length}${estMes.length ? ` <small style="font-size:14px;color:var(--gris)">+ ${estMes.length} Estuario</small>` : ""}</div>
+      <div class="valor num">${nMes}${estMes.length ? ` <small style="font-size:14px;color:var(--gris)">+ ${estMes.length} Estuario</small>` : ""}</div>
       <div class="extra">Ticket promedio ${fmtARS.format(ticket)}</div></div>
     ${envMes === null ? "" : `
     <div class="metrica ${envPend ? "alerta" : ""}" data-g="${envPend ? "d" : "b"}" style="cursor:pointer" onclick="nav('envios')">
@@ -1938,7 +1944,7 @@ async function renderDashboard(){
       <div class="extra">${conMinimo.length ? (stockBajo.length ? "Productos para reponer" : "Todo sobre su mínimo") : "Sin mínimos cargados"} · ${sinStockN} sin stock</div></div>`;
 
   renderDonaTipo(mesActual);
-  renderTortaCategorias(mesActual.map(v => v.id));
+  renderTortaCategorias(mesActual.filter(bioCuenta).map(v => v.id));
   renderDashEstopium();
 
   // Barras últimos 30 días
@@ -1969,14 +1975,14 @@ async function renderDashboard(){
     : `<div class="vacio" style="padding:24px"><b>Sin alertas</b>${conMinimo.length ? "Ningún producto por debajo del mínimo." : "Cargá el stock mínimo en los productos que no pueden faltar y van a aparecer acá."}</div>`;
 
   // Top del mes por ítems
-  const idsMes = mesActual.map(v => v.id);
+  const idsMes = mesActual.filter(bioCuenta).map(v => v.id);
   let topHtml = '<div class="vacio" style="padding:24px"><b>Todavía sin ventas este mes</b>Cargá la primera con “+ Nueva venta”.</div>';
   if (idsMes.length){
     const { data: items } = await traerPorIds(p => sb.from("venta_items")
       .select("id,producto_id,producto_nombre,cantidad,subtotal").in("venta_id", p).order("id"), idsMes);
     const agg = {};
     (items || []).forEach(i => {
-      if (esServId(i.producto_id)) return;   // km, embalaje, etc. no son "productos más vendidos"
+      if (esServId(i.producto_id) || esEtoId(i.producto_id)) return;   // km, embalaje, etc. y el alimento Estopium no son "productos más vendidos" de Biotopium
       agg[i.producto_nombre] = agg[i.producto_nombre] || { c: 0, t: 0 };
       agg[i.producto_nombre].c += Number(i.cantidad);
       agg[i.producto_nombre].t += Number(i.subtotal);
@@ -2888,6 +2894,7 @@ async function cargarVentas(){
   const conRango = !!(r.gte || r.lte);
   const { data, error } = await q.limit(conRango ? 5000 : 1000);
   if (error){ $("ventas-tabla").innerHTML = `<div class="vacio"><b>No se pudieron cargar las ventas</b>${esc(error.message)}</div>`; return; }
+  await bioCargar(r.gte);
   state.ventas = data || [];
   state.ventasTope = !conRango && state.ventas.length >= 1000;
   renderVentas();
@@ -2898,16 +2905,18 @@ function renderVentas(){
   const ft = $("ventas-filtro-tipo").value;
   const fs = $("ventas-filtro-saldo").value;
   const desde = $("ventas-desde").value, hasta = $("ventas-hasta").value;
-  const lista = state.ventas.filter(v =>
+  // Parte de Biotopium de cada venta; las que son solo de Estopium (o de un usuario fuera de Biotopium) se ocultan
+  const inclEto = !!($("ventas-incl-eto") && $("ventas-incl-eto").checked);
+  const lista = state.ventas.map(bioVenta).filter(v => (inclEto || bioCuenta(v)) &&
     (!q || String(v.id).includes(q) || (v.clientes?.nombre || "").toLowerCase().includes(q)) &&
     (!fe || v.estado === fe) && (!ft || v.tipo === ft) &&
-    (fs !== "saldo" || saldoARS(v) > 0));
-  // Resumen de lo filtrado (las anuladas no suman)
-  const okF = lista.filter(v => v.estado === "completada");
+    (fs !== "saldo" || saldoARS(v._orig || v) > 0));
+  // Resumen de lo filtrado (las anuladas y lo que no es de Biotopium no suman)
+  const okF = lista.filter(v => v.estado === "completada" && bioCuenta(v));
   const totF = okF.reduce((s,v) => s + ventaARS(v), 0);
   const cobF = okF.reduce((s,v) => s + Math.min(ventaARS(v), pagadoARS(v)), 0);
   const salF = okF.reduce((s,v) => s + saldoARS(v), 0);
-  const anuF = lista.length - okF.length;
+  const anuF = lista.filter(v => v.estado !== "completada").length;
   const titF = desde && hasta && desde === hasta ? "Vendido el " + fFecha(desde + "T12:00:00")
     : desde || hasta ? `Vendido ${desde ? "del " + fFecha(desde + "T12:00:00") : ""}${hasta ? " al " + fFecha(hasta + "T12:00:00") : ""}`
     : (q || fe || ft || fs) ? "Vendido (filtro)" : "Vendido (últimas 1000)";
@@ -2928,26 +2937,29 @@ function renderVentas(){
   // Acumulado cronológico dentro del filtro: la fila más nueva muestra el total de lo filtrado.
   const acum = {}; let corr = 0;
   lista.slice().sort((a,b) => new Date(a.created_at) - new Date(b.created_at) || a.id - b.id)
-    .forEach(v => { if (v.estado === "completada"){ corr += ventaARS(v); acum[v.id] = corr; } });
+    .forEach(v => { if (v.estado === "completada" && bioCuenta(v)){ corr += ventaARS(v); acum[v.id] = corr; } });
   $("ventas-tabla").innerHTML = `<table><thead><tr>
       <th>N°</th><th>Fecha</th><th>Cliente</th><th>Tipo</th><th>Vendedor</th><th>Pago</th>
       <th class="der">Total</th><th class="der">Saldo</th><th>Estado</th>
       <th class="der" title="Suma acumulada de las ventas filtradas, en orden cronológico (ARS)">Acumulado</th>
     </tr></thead><tbody>` +
-    lista.map(v => { const saldo = saldoARS(v); return `<tr class="fila-click" onclick="verVenta(${v.id})">
+    lista.map(v => { const o = v._orig || v, saldo = saldoARS(o); return `<tr class="fila-click" onclick="verVenta(${v.id})">
       <td class="num"><b>#${v.id}</b></td>
       <td class="num">${fFechaHora(v.created_at)}</td>
       <td>${esc(v.clientes?.nombre || "Consumidor final")}</td>
       <td><span class="chip ${v.tipo === "mayorista" ? "agua" : "gris"}">${v.tipo}</span></td>
       <td style="color:var(--gris);font-size:13.5px">${esc(v.perfiles?.nombre || "—")}</td>
       <td style="color:var(--gris);font-size:12.5px">${esc(metodosTexto(v.pagos))}</td>
-      <td class="der num"><b>${fMoneda(v.total, v.moneda)}</b></td>
+      <td class="der num"><b>${fMoneda(o.total, o.moneda)}</b>${!v._orig ? ""
+        : v._fuera ? '<br><span class="chip gris" style="font-size:10.5px;padding:1px 7px" title="La cargó un usuario que no cuenta para Biotopium">No es de Biotopium</span>'
+        : !v._bio ? '<br><span class="chip agua" style="font-size:10.5px;padding:1px 7px" title="Solo alimento Estopium: suma en la solapa Estopium">Estopium</span>'
+        : `<br><span style="font-size:11.5px;color:var(--gris)" title="El resto es alimento Estopium">Biotopium ${fMoneda(v.total, v.moneda)}</span>`}</td>
       <td class="der num">${saldo > 0 ? `<span class="chip alerta">${fmtARS.format(saldo)}</span>` : '<span class="chip ok">Pago</span>'}</td>
       <td><span class="chip ${v.estado === "anulada" ? "rojo" : "ok"}">${v.estado}</span></td>
       <td class="der num col-acum">${acum[v.id] != null ? fmtARS.format(acum[v.id]) : "—"}</td>
     </tr>`; }).join("") + "</tbody></table>";
 }
-["ventas-busca","ventas-filtro-estado","ventas-filtro-tipo","ventas-filtro-saldo"].forEach(id =>
+["ventas-busca","ventas-filtro-estado","ventas-filtro-tipo","ventas-filtro-saldo","ventas-incl-eto"].forEach(id =>
   $(id).addEventListener("input", renderVentas));
 
 /* ----- Nueva venta ----- */
@@ -5620,7 +5632,11 @@ async function cargarReporte(){
   state.repCompras6m = comprasAll || [];
   state.repMovs = movs || [];
   state.repRango = { desde, hasta, dias };
-  await etoCargarAjustes(new Date(rangeStart));
+  await Promise.all([etoCargarAjustes(new Date(rangeStart)), bioCargar(new Date(rangeStart))]);
+  // Parte de Biotopium de cada venta (sin alimento Estopium); lo de usuarios fuera de Biotopium no entra.
+  // Las ventas solo Estopium quedan con total 0 (_bio = false) para que la ganancia conserve la comisión que retiene Biotopium.
+  const aBio = arr => (arr || []).map(bioVenta).filter(v => !v._fuera);
+  state.repVentas = aBio(state.repVentas); state.repVentasPrev = aBio(state.repVentasPrev); state.repVentas6m = aBio(state.repVentas6m);
   // El Estuario: ventas por fecha y proyectos por cierre (suman a la facturación)
   const est = await estOperacionesDesde(new Date(rangeStart), new Date(hastaFin));
   const enRangoF = (a, b) => est.filter(o => o.fecha >= new Date(a) && o.fecha <= new Date(b));
@@ -5633,7 +5649,7 @@ async function cargarReporte(){
   if (ids.length){
     const { data: items } = await traerPorIds(p => sb.from("venta_items")
       .select("*, productos(categoria_id, costo_usd)").in("venta_id", p).order("id"), ids);
-    state.repItems = items || [];
+    state.repItems = (items || []).filter(i => !esEtoId(i.producto_id));   // el alimento Estopium va a su solapa
   }
   renderReporte();
 }
@@ -5666,7 +5682,7 @@ function renderReporte(){
   $("rep-metricas").innerHTML = `
     <div class="metrica"><div class="rotulo">Facturación (equiv. ARS)</div>
       <div class="valor num">${fmtARS.format(facturacion)}</div>
-      <div class="extra">${ok.length} ventas · ${fmtUSD.format(totalUSD)} en USD${totEst ? `<br>incluye El Estuario ${fmtARS.format(totEst)} (${estR.length} op.)` : ""}</div></div>
+      <div class="extra">${ok.filter(bioCuenta).length} ventas · ${fmtUSD.format(totalUSD)} en USD${totEst ? `<br>incluye El Estuario ${fmtARS.format(totEst)} (${estR.length} op.)` : ""}</div></div>
     <div class="metrica ok"><div class="rotulo">Ganancia estimada</div>
       <div class="valor num">${esAdmin ? fmtARS.format(ganancia) : "—"}</div>
       <div class="extra">${esAdmin ? `Rentabilidad ${rentab}% · neta de IVA, IIBB y tarjeta (${fmtARS.format(impBio)})${ganEst ? `<br>incluye tu 50% del Estuario ${fmtARS.format(ganEst)}` : ""}` : "Visible para admin"}</div></div>
@@ -5817,10 +5833,11 @@ function renderReporte(){
   }
 
   // Detalle
-  $("rep-detalle").innerHTML = state.repVentas.length ? `<table><thead><tr>
+  const repDet = state.repVentas.filter(bioCuenta);
+  $("rep-detalle").innerHTML = repDet.length ? `<table><thead><tr>
       <th>N°</th><th>Fecha</th><th>Cliente</th><th>Tipo</th><th>Entrega</th><th class="der">Total</th><th>Estado</th>
     </tr></thead><tbody>` +
-    state.repVentas.map(v => `<tr>
+    repDet.map(v => `<tr>
       <td class="num">#${v.id}</td><td class="num">${fFecha(v.created_at)}</td>
       <td>${esc(v.clientes?.nombre || "Consumidor final")}</td><td>${v.tipo}</td>
       <td>${v.entrega === "envio" ? "Envío" + (v.estado_envio ? ` <span class="chip ${v.estado_envio === "enviado" ? "ok" : "alerta"}" style="font-size:11px;padding:2px 8px">${v.estado_envio}</span>` : "") : "Local"}</td>
@@ -5842,7 +5859,7 @@ function renderTendencias(){
   const facP = okP.reduce((s,v) => s + ventaARS(v), 0) + eP.reduce((s,o) => s + o.total, 0);
   const ganA = okA.reduce((s,v) => s + gananciaARS(v), 0) + eA.reduce((s,o) => s + o.aporte, 0);
   const ganP = okP.reduce((s,v) => s + gananciaARS(v), 0) + eP.reduce((s,o) => s + o.aporte, 0);
-  const cntA = okA.length + eA.length, cntP = okP.length + eP.length;
+  const cntA = okA.filter(bioCuenta).length + eA.length, cntP = okP.filter(bioCuenta).length + eP.length;
   const tickA = cntA ? facA / cntA : 0, tickP = cntP ? facP / cntP : 0;
   const invA = (state.repCompras || []).reduce((s,c) => s + Number(c.monto), 0);
 
@@ -5915,7 +5932,7 @@ function renderTendencias(){
 /* ---------------- ANÁLISIS DE CLIENTES ---------------- */
 function renderAnalisisClientes(){
   const nombreCli = id => state.clientes.find(c => c.id === id)?.nombre || "Cliente";
-  const ok = state.repVentas.filter(v => v.estado === "completada" && v.cliente_id);
+  const ok = state.repVentas.filter(v => v.estado === "completada" && v.cliente_id && bioCuenta(v));
   const porCli = {};
   ok.forEach(v => { porCli[v.cliente_id] = (porCli[v.cliente_id] || 0) + ventaARS(v); });
   const top = Object.entries(porCli).sort((a,b) => b[1] - a[1]).slice(0, 6);
@@ -5927,7 +5944,7 @@ function renderAnalisisClientes(){
 
   // Clientes para reactivar: última compra hace más de 45 días
   const ultima = {};
-  (state.repVentas6m || []).filter(v => v.estado === "completada" && v.cliente_id).forEach(v => {
+  (state.repVentas6m || []).filter(v => v.estado === "completada" && v.cliente_id && bioCuenta(v)).forEach(v => {
     const t = new Date(v.created_at).getTime();
     if (!ultima[v.cliente_id] || t > ultima[v.cliente_id]) ultima[v.cliente_id] = t;
   });
@@ -6886,7 +6903,8 @@ function exportarInvMesAMes(){
 
 /* ---------------- EXPORTACIÓN ---------------- */
 function filasVentasExport(){
-  return state.repVentas.map(v => ({
+  // Una fila por venta de Biotopium: datos del ticket completo + la parte de Biotopium y la de alimento Estopium
+  return state.repVentas.filter(bioCuenta).map(c => { const v = c._orig || c; return {
     "N°": v.id,
     "Fecha": new Date(v.created_at).toLocaleString("es-AR"),
     "Cliente": v.clientes?.nombre || "Consumidor final",
@@ -6897,16 +6915,18 @@ function filasVentasExport(){
     "Costo envío": Number(v.costo_envio || 0),
     "Total": Number(v.total),
     "Total equiv. ARS": v.moneda === "USD" ? Number(v.total) * Number(v.tipo_cambio || 1) : Number(v.total),
+    "Parte Biotopium ARS": Math.round(ventaARS(c)),
+    "Alimento Estopium ARS": Math.round(c._etoARS || 0),
     "Margen %": Number(v.margen_pct || 0),
-    "IVA+IIBB+tarjeta ARS": Math.round((Number(v.margen_pct) || 0) > 0 ? impVentaARS(v) : 0),
-    "Ganancia estimada ARS (neta)": Math.round(gananciaARS(v)),
+    "IVA+IIBB+tarjeta ARS (Biotopium)": Math.round((Number(v.margen_pct) || 0) > 0 ? impVentaARS(c) : 0),
+    "Ganancia estimada ARS (neta)": Math.round(gananciaARS(c)),
     "Pagado": Number(v.pagado || 0),
     "Saldo ARS": Math.round(saldoARS(v)),
     "Entrega": v.entrega === "envio" ? "Envío" : "Local",
     "Dirección": v.direccion_envio || "",
     "Pagos": (v.pagos || []).map(p => `${nombreMetodo(p.metodo)}: ${p.monto}`).join(" · "),
     "Estado": v.estado, "Notas": v.notas || ""
-  }));
+  }; });
 }
 function filasComprasExport(){
   const nom = { producto: "Producto / reposición", servicio: "Servicio", otro: "Otro" };
@@ -6983,7 +7003,7 @@ function exportarPDF(desde, hasta, nombre){
   const filas = filasVentasExport();
   if (!filas.length) return toast("No hay datos para exportar", "error");
   const doc = new window.jspdf.jsPDF();
-  const ok = state.repVentas.filter(v => v.estado === "completada");
+  const ok = state.repVentas.filter(v => v.estado === "completada" && bioCuenta(v));
   const total = ok.reduce((s,v) => s + (v.moneda === "USD" ? v.total * (v.tipo_cambio||1) : Number(v.total)), 0);
   pdfBanda(doc, 30);
   doc.setFontSize(16).setFont(undefined, "bold");
@@ -6993,7 +7013,7 @@ function exportarPDF(desde, hasta, nombre){
   doc.autoTable({
     startY: 36,
     head: [["N°", "Fecha", "Cliente", "Tipo", "Total", "Estado"]],
-    body: state.repVentas.map(v => ["#" + v.id, fFecha(v.created_at),
+    body: state.repVentas.filter(bioCuenta).map(v => ["#" + v.id, fFecha(v.created_at),
       v.clientes?.nombre || "Consumidor final", v.tipo, fMoneda(v.total, v.moneda), v.estado]),
     styles: { fontSize: 8.5, cellPadding: 2.5 },
     headStyles: { fillColor: [47, 167, 202] },
@@ -7361,8 +7381,9 @@ async function cargarConfigVista(){
   $("cfg-usuarios").innerHTML = '<div class="cargando">Cargando equipo…</div>';
   const { data } = await sb.from("perfiles").select("*").order("nombre");
   state.perfiles = data || [];
+  const hayFuera = state.perfiles.some(u => "fuera_biotopium" in u);   // columna de migracion-biotopium-sin-estopium.sql
   $("cfg-usuarios").innerHTML = `<table><thead><tr>
-      <th>Nombre</th><th>Email</th><th>Rol</th><th>Estado</th><th></th>
+      <th>Nombre</th><th>Email</th><th>Rol</th>${hayFuera ? '<th title="En No, todo lo que carga ese usuario queda fuera de la facturación y los reportes de Biotopium (el alimento Estopium sigue yendo a Estopium)">Cuenta para Biotopium</th>' : ""}<th>Estado</th><th></th>
     </tr></thead><tbody>` +
     state.perfiles.map(u => `<tr>
       <td><b>${esc(u.nombre)}</b></td>
@@ -7372,6 +7393,9 @@ async function cargarConfigVista(){
         <option value="admin" ${u.rol === "admin" ? "selected" : ""}>Admin</option>
         <option value="partner" ${u.rol === "partner" ? "selected" : ""}>Partner (El Estuario)</option>
         <option value="socio_estopium" ${u.rol === "socio_estopium" ? "selected" : ""}>Socio Estopium</option></select></td>
+      ${hayFuera ? `<td><label style="display:flex;align-items:center;gap:7px;font-size:13.5px;cursor:pointer;color:${u.fuera_biotopium ? "var(--alerta)" : "var(--gris)"}">
+        <input type="checkbox" ${u.fuera_biotopium ? "" : "checked"} onchange="alternarFueraBio('${u.id}', !this.checked)" style="width:17px;height:17px;accent-color:var(--agua)">
+        ${u.fuera_biotopium ? "No" : "Sí"}</label></td>` : ""}
       <td><button class="btn btn-chico ${u.activo ? "btn-borde" : "btn-suave"}"
         ${u.id === state.user.id ? "disabled" : ""}
         onclick="alternarActivo('${u.id}', ${!u.activo})">${u.activo ? "Desactivar" : "Activar"}</button></td>
@@ -7537,6 +7561,12 @@ async function cambiarRol(id, rol){
   const { error } = await sb.from("perfiles").update({ rol }).eq("id", id);
   if (error) return toast("No se pudo cambiar el rol: " + error.message, "error");
   toast("Rol actualizado", "ok");
+}
+async function alternarFueraBio(id, fuera){
+  const { error } = await sb.from("perfiles").update({ fuera_biotopium: fuera }).eq("id", id);
+  if (error) return toast("No se pudo actualizar: " + error.message, "error");
+  toast(fuera ? "Lo que cargue ya no cuenta para Biotopium (el alimento Estopium sigue yendo a Estopium)" : "Lo que cargue vuelve a contar para Biotopium", "ok");
+  cargarConfigVista();
 }
 async function alternarActivo(id, activo){
   const { error } = await sb.from("perfiles").update({ activo }).eq("id", id);
@@ -10118,6 +10148,32 @@ async function etoCargarAjustes(desde){
   state.etoAj = error ? {} : (data || {});
 }
 const etoAjuste = v => etoN(state.etoAj && state.etoAj[v.id]);
+
+/* ===== Biotopium sin Estopium =====
+   El alimento Estopium y todo lo que carga un usuario con "Cuenta para Biotopium" en No (Configuración → Equipo)
+   no suman a la facturación, las cantidades, los rankings ni las exportaciones de Biotopium: se ven en la solapa
+   Estopium. La plata no cambia (los cobros entran a la caja y Finanzas sigue igual) y la ganancia ya descontaba
+   la parte de los socios (etoAjuste). bio_eto devuelve, por venta, la parte Estopium en ARS neta del descuento
+   y si el vendedor está fuera de Biotopium. Sin la migración, todo sigue como antes. */
+async function bioCargar(desde){
+  const { data, error } = await sb.rpc("bio_eto", { p_desde: desde ? new Date(desde).toISOString() : null });
+  state.bioEto = error ? {} : (data || {});
+}
+const bioInfo = v => (v && state.bioEto && state.bioEto[v.id]) || null;
+const bioFuera = v => { const i = bioInfo(v); return !!(i && i.fuera); };
+const bioEtoARS = v => { const i = bioInfo(v); return i ? etoN(i.eto) : 0; };
+const bioARS = v => bioFuera(v) ? 0 : Math.max(0, ventaARS(v) - bioEtoARS(v));
+/* Copia de la venta reducida a la parte de Biotopium (total, pagado y cobros en proporción).
+   _orig guarda la venta entera (ganancia, saldo del cliente); _bio = false si a Biotopium no le toca nada. */
+function bioVenta(v){
+  if (!bioInfo(v) || v._orig) return v;
+  const T = ventaARS(v), b = bioARS(v), s = T > 0 ? b / T : 0, fuera = bioFuera(v);
+  return { ...v, total: Number(v.total) * s, pagado: Number(v.pagado || 0) * s,
+    pagos: (Array.isArray(v.pagos) ? v.pagos : []).map(p => ({ ...p, monto: (Number(p.monto) || 0) * s })),
+    _orig: v, _bio: b > 0.5, _fuera: fuera, _etoARS: fuera ? 0 : bioEtoARS(v) };
+}
+const bioCuenta = v => v._bio !== false;
+const esEtoId = id => { const p = (state.productosTodos || state.productos || []).find(x => x.id === id); return !!(p && p.estopium); };
 
 /* Tarjeta en el Inicio de Biotopium */
 async function renderDashEstopium(){
