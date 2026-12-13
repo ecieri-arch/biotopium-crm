@@ -764,6 +764,7 @@ tr.eto-total td{background:var(--superficie-2);border-top:1.5px solid var(--line
         <button class="btn btn-borde" id="eto-tab-liquidacion" onclick="etoTab('liquidacion')">Liquidación</button>
         <button class="btn btn-borde" id="eto-tab-comisiones" onclick="etoTab('comisiones')">Comisiones</button>
         <button class="btn btn-borde" id="eto-tab-informes" onclick="etoTab('informes')">Informes</button>
+        <button class="btn btn-borde" id="eto-tab-web" onclick="etoTab('web')">Web</button>
         <button class="btn btn-borde" id="eto-tab-socios" onclick="etoTab('socios')">Socios</button>
       </div>
       <div id="eto-cuerpo"><div class="cargando">Cargando Estopium…</div></div>
@@ -8845,7 +8846,7 @@ function etoEstadoStock(p){
 }
 
 /* ---------- pestañas ---------- */
-const ETO_TABS = ["resumen", "ventas", "stock", "liquidacion", "comisiones", "informes", "socios"];
+const ETO_TABS = ["resumen", "ventas", "stock", "liquidacion", "comisiones", "informes", "web", "socios"];
 function etoTab(t){
   state.eto.tab = t;
   ETO_TABS.forEach(x => { const b = $("eto-tab-" + x); if (b) b.className = "btn " + (x === t ? "btn-suave" : "btn-borde"); });
@@ -8854,9 +8855,170 @@ function etoTab(t){
       t === "stock" && adm ? '<button class="btn btn-primario" onclick="etoAbrirLote()">+ Lote de producción</button>'
     : t === "liquidacion" && adm ? '<button class="btn btn-primario" id="eto-btn-liq" onclick="etoGenerarLiq()" disabled>Generar liquidación</button>'
     : t === "ventas" ? '<button class="btn btn-borde" onclick="etoExportarVentas()">Exportar</button>'
+    : t === "web" ? '<button class="btn btn-borde" onclick="etoWebCargar()" title="Volver a leer las visitas">⟳ Actualizar</button>'
     : `<button class="btn btn-borde" onclick="cargarEstopium()" title="Volver a leer los datos">⟳ Actualizar</button>`;
   ({ resumen: etoRenderResumen, ventas: etoRenderVentas, stock: etoRenderStock, liquidacion: etoRenderLiq,
-     comisiones: etoRenderCom, informes: etoRenderInformes, socios: etoRenderSocios }[t] || etoRenderResumen)();
+     comisiones: etoRenderCom, informes: etoRenderInformes, web: etoRenderWeb, socios: etoRenderSocios }[t] || etoRenderResumen)();
+}
+
+/* ================= WEB (visitas a estopium.com) =================
+   Datos: /medicion.js en estopium.com → /api/track (Vercel) → eto_web_visitas (migracion-estopium-web.sql).
+   Solo lectura vía eto_web_stats: la ven admin, socios de Estopium y usuarios con eto_socio. */
+const ETO_WEB_RANGOS = [["hoy", "Hoy"], ["7", "7 días"], ["30", "30 días"], ["90", "90 días"]];
+const ETO_WEB_COL = { Instagram: "#C13584", Google: "#4285F4", WhatsApp: "#25A85A", Facebook: "#1877F2", Directo: "#7C8B86",
+  Biotopium: "#2FA7CA", TikTok: "#111827", YouTube: "#E52D27", X: "#3F3F46", Bing: "#00809D" };
+const etoWebCol = n => ETO_WEB_COL[n] || "#C8692B";
+function etoWebSeg(s){
+  s = Math.round(etoN(s));
+  if (s < 60) return s + " s";
+  const m = Math.floor(s / 60), r = s % 60;
+  return m + " min" + (r ? " " + r + " s" : "");
+}
+const etoWebN = n => etoN(n).toLocaleString("es-AR");
+function etoWebDesde(r){
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  if (r !== "hoy") d.setDate(d.getDate() - (Number(r) - 1));
+  return d;
+}
+async function etoWebCargar(){
+  const W = state.eto.web = state.eto.web || { rango: "30" };
+  const desde = etoWebDesde(W.rango), hasta = new Date(Date.now() + 60e3);
+  W.cargando = true;
+  if (state.eto.tab === "web" && !W.data) $("eto-cuerpo").innerHTML = '<div class="cargando">Cargando visitas…</div>';
+  const { data, error } = await sb.rpc("eto_web_stats", { p_desde: desde.toISOString(), p_hasta: hasta.toISOString() });
+  W.cargando = false; W.error = error || null; W.data = error ? null : data; W.desde = desde; W.leido = new Date();
+  if (state.eto.tab === "web") etoRenderWeb();
+}
+function etoWebRango(r){ state.eto.web.rango = r; state.eto.web.data = null; etoWebCargar(); }
+function etoRenderWeb(){
+  const W = state.eto.web = state.eto.web || { rango: "30" };
+  if (!W.data && !W.error){ if (!W.cargando) etoWebCargar(); return; }
+  const selector = `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:14px">
+      <div class="fin-tabs" style="margin:0">${ETO_WEB_RANGOS.map(([k, t]) =>
+        `<button class="btn ${W.rango === k ? "btn-suave" : "btn-borde"}" onclick="etoWebRango('${k}')">${t}</button>`).join("")}</div>
+      ${W.data ? `<span class="chip ${etoN(W.data.en_vivo) ? "ok" : "gris"}" title="Visitantes con la web abierta en los últimos 5 minutos">● ${etoWebN(W.data.en_vivo)} en la web ahora</span>` : ""}
+    </div>`;
+  if (W.error){
+    const falta = /eto_web_stats|schema cache|does not exist|function/i.test(W.error.message);
+    $("eto-cuerpo").innerHTML = selector + `<div class="vacio"><b>${falta ? "Falta correr la migración" : "No se pudieron leer las visitas"}</b>${
+      falta ? "Ejecutá <b>migracion-estopium-web.sql</b> en Supabase → SQL Editor y recargá." : esc(W.error.message)}</div>`;
+    return;
+  }
+  const d = W.data, k = d.kpi || {}, a = d.anterior || {};
+  const vis = etoN(k.visitas);
+  const vs = (act, ant, txt) => {
+    if (W.rango === "hoy") return txt || "";
+    if (!etoN(ant)) return txt || "Sin datos del período anterior";
+    const p = Math.round((etoN(act) - etoN(ant)) / etoN(ant) * 100);
+    return `<span style="color:${p >= 0 ? "var(--ok)" : "var(--rojo)"}">${p >= 0 ? "▲" : "▼"} ${Math.abs(p)}%</span> vs. ${etoWebN(ant)} el período anterior`;
+  };
+  const pct = (x, t) => t ? Math.round(etoN(x) / t * 100) : 0;
+  const nombreRango = (ETO_WEB_RANGOS.find(r => r[0] === W.rango) || [])[1];
+  const aviso = !vis ? `<div class="eto-aviso">Todavía no hay visitas medidas ${W.rango === "hoy" ? "hoy" : "en este período"}. La medición cuenta cada página que se abre en <b>estopium.com</b> desde el 13/12/2026. Para que no te cuente a vos, entrá una vez desde tu celular y tu compu a <b>estopium.com/?interno=1</b>.</div>` : "";
+
+  $("eto-cuerpo").innerHTML = selector + aviso + `
+    <div class="grid-metricas eto-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+      <div class="metrica eto-m"><div class="icono">👥</div><div class="rotulo">Visitantes</div>
+        <div class="valor num">${etoWebN(k.visitantes)}</div>
+        <div class="extra">${vs(k.visitantes, a.visitantes, `${etoWebN(k.nuevos)} nuevo(s)`)}</div></div>
+      <div class="metrica eto-m" data-g="b"><div class="icono">🔁</div><div class="rotulo">Visitas</div>
+        <div class="valor num">${etoWebN(vis)}</div>
+        <div class="extra">${vs(vis, a.visitas, "")}${W.rango === "hoy" ? "" : " · "}${vis ? (etoN(k.paginas) / vis).toFixed(1).replace(".", ",") : "0"} páginas por visita</div></div>
+      <div class="metrica eto-m" data-g="c"><div class="icono">⏱️</div><div class="rotulo">Tiempo promedio en la web</div>
+        <div class="valor num">${etoWebSeg(k.seg_prom)}</div>
+        <div class="extra">por visita · la mitad se queda más de ${etoWebSeg(k.seg_mediana)}${W.rango === "hoy" || !etoN(a.seg_prom) ? "" : ` · antes ${etoWebSeg(a.seg_prom)}`}</div></div>
+      <div class="metrica eto-m" data-g="b"><div class="icono">🛒</div><div class="rotulo">Agregaron al carrito</div>
+        <div class="valor num">${etoWebN(k.con_carrito)}</div>
+        <div class="extra">${pct(k.con_carrito, vis)}% de las visitas</div></div>
+      <div class="metrica eto-m ${etoN(k.con_pedido) ? "ok" : ""}"><div class="icono">✅</div><div class="rotulo">Enviaron el pedido</div>
+        <div class="valor num">${etoWebN(k.con_pedido)}</div>
+        <div class="extra">${pct(k.con_pedido, vis)}% de las visitas${etoN(k.con_carrito) ? ` · ${pct(k.con_pedido, etoN(k.con_carrito))}% de los que agregaron` : ""}</div></div>
+      <div class="metrica eto-m" data-g="c"><div class="icono">🏪</div><div class="rotulo">Planillas de comercios</div>
+        <div class="valor num">${etoWebN(k.con_planilla)}</div>
+        <div class="extra">rebote ${etoN(k.rebote)}% · se fueron en menos de 10 s</div></div>
+    </div>
+    <div class="card" style="margin-bottom:16px"><h3>Visitantes por día <span class="eto-h3-sub">· ${nombreRango}</span></h3>${etoWebDias(d.por_dia || [], W.desde)}</div>
+    <div class="grid-2" style="margin-bottom:16px">
+      <div class="card" style="min-width:0"><h3>Desde dónde <span class="eto-h3-sub">· por provincia</span></h3>${etoWebBarras(d.provincias || [], "visitantes", x => x.nombre, x => `${etoWebN(x.visitantes)} <small style="color:var(--gris)">· ${etoWebSeg(x.seg_prom)}${etoN(x.pedidos) ? ` · ${x.pedidos} pedido(s)` : ""}</small>`, () => "#2FA7CA")}</div>
+      <div class="card" style="min-width:0"><h3>Ciudades <span class="eto-h3-sub">· top ${Math.min(25, (d.ciudades || []).length)}</span></h3>${etoWebCiudades(d.ciudades || [])}</div>
+    </div>
+    <div class="grid-2" style="margin-bottom:16px">
+      <div class="card" style="min-width:0"><h3>De dónde llegan <span class="eto-h3-sub">· primera página de cada visita</span></h3>${etoWebBarras(d.origenes || [], "visitas", x => x.nombre, x => `${etoWebN(x.visitas)} <small style="color:var(--gris)">· ${etoWebSeg(x.seg_prom)}${etoN(x.carrito) ? ` · 🛒 ${x.carrito}` : ""}${etoN(x.pedidos) ? ` · ✅ ${x.pedidos}` : ""}</small>`, x => etoWebCol(x.nombre))}</div>
+      <div class="card" style="min-width:0"><h3>Dispositivo</h3>${etoWebBarras(d.dispositivos || [], "visitas", x => x.nombre, x => `${pct(x.visitas, vis)}% <small style="color:var(--gris)">· ${etoWebSeg(x.seg_prom)}</small>`, () => "#4F8C3C")}</div>
+    </div>
+    <div class="card" style="margin-bottom:16px;min-width:0"><h3>Páginas más vistas</h3>${etoWebPaginas(d.paginas_top || [])}</div>
+    <div class="card" style="margin-bottom:16px;min-width:0"><h3>Últimas visitas</h3>${etoWebRecientes(d.recientes || [])}</div>
+    <p style="font-size:12.5px;color:var(--gris);line-height:1.55">Cómo se mide: cada página abierta en estopium.com, sin cookies de terceros ni datos personales. Una visita se corta tras 30 minutos sin actividad. El tiempo cuenta solo con la página a la vista. La provincia y la ciudad salen de la conexión (en celulares con datos móviles a veces figura la ciudad de la antena).
+      Para medir una campaña, usá links con <b>?utm_source=instagram&utm_medium=bio</b> (o el nombre que quieras): aparecen separados en “De dónde llegan”. Para que no te cuente, entrá una vez a <b>estopium.com/?interno=1</b> desde cada dispositivo.
+      ${W.leido ? `Actualizado ${W.leido.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}.` : ""}</p>`;
+}
+function etoWebDias(lista, desde){
+  const mapa = new Map(lista.map(x => [x.dia, x]));
+  const dias = [];
+  const d = new Date(desde), hoy = diaLocal(new Date());
+  while (diaLocal(d) <= hoy){ dias.push(diaLocal(d)); d.setDate(d.getDate() + 1); }
+  if (dias.length <= 1){
+    const x = mapa.get(hoy) || {};
+    return `<div class="eto-fila" style="border:0"><span>Hoy</span><b class="num">${etoWebN(x.visitantes)} visitante(s) · ${etoWebN(x.visitas)} visita(s)</b></div>`;
+  }
+  const max = Math.max(1, ...dias.map(k => etoN(mapa.get(k)?.visitantes)));
+  const cada = Math.ceil(dias.length / 7);
+  const fmt = k => { const [, m, dd] = k.split("-"); return +dd + "/" + +m; };
+  const col = (k, i) => {
+    const x = mapa.get(k) || {}, v = etoN(x.visitantes);
+    const num = v && (v === max || dias.length <= 14) ? `<small class="num" style="font-size:10.5px;color:var(--gris);line-height:1.6">${v}</small>` : "";
+    return `<div title="${fmt(k)} · ${v} visitante(s) · ${etoN(x.visitas)} visita(s)" style="flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center">
+      ${num}<div style="width:72%;max-width:28px;height:${v ? Math.max(2, v / max * 100) : 0}%;background:#C8692B;border-radius:3px 3px 0 0"></div></div>`;
+  };
+  const etiqueta = (k, i) => `<div style="flex:1;min-width:0;text-align:center;font-size:10.5px;color:var(--gris);white-space:nowrap;overflow:visible">${
+    i % cada === 0 || (i === dias.length - 1 && i % cada >= cada / 2) ? fmt(k) : ""}</div>`;
+  return `<div role="img" aria-label="Visitantes por día: máximo ${max}" style="display:flex;align-items:flex-end;gap:2px;height:150px;padding-top:14px;border-bottom:1px solid var(--linea)">${dias.map(col).join("")}</div>
+    <div style="display:flex;gap:2px;margin-top:6px">${dias.map(etiqueta).join("")}</div>`;
+}
+function etoWebBarras(lista, campo, nombre, valor, color){
+  if (!lista.length) return '<div class="vacio" style="padding:20px"><b>Sin visitas en el período</b></div>';
+  const tot = lista.reduce((s, x) => s + etoN(x[campo]), 0) || 1;
+  const max = Math.max(1, ...lista.map(x => etoN(x[campo])));
+  return lista.slice(0, 10).map(x => `
+    <div style="margin-bottom:11px">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;font-size:13.5px;margin-bottom:4px">
+        <span><b>${esc(nombre(x))}</b> <small style="color:var(--gris)">${Math.round(etoN(x[campo]) / tot * 100)}%</small></span>
+        <span class="num" style="text-align:right">${valor(x)}</span></div>
+      <div class="eto-track"><div style="width:${Math.max(3, etoN(x[campo]) / max * 100)}%;background:${color(x)}"></div></div>
+    </div>`).join("") + (lista.length > 10 ? `<p style="font-size:12px;color:var(--gris)">y ${lista.length - 10} más</p>` : "");
+}
+function etoWebCiudades(lista){
+  if (!lista.length) return '<div class="vacio" style="padding:20px"><b>Sin visitas en el período</b></div>';
+  return `<div class="tabla-wrap" style="box-shadow:none;border-radius:0;max-height:360px;overflow:auto"><table class="eto-tabla" style="width:100%;min-width:0"><thead><tr>
+      <th>Ciudad</th><th class="der">Visitantes</th><th class="der">Tiempo prom.</th></tr></thead><tbody>` +
+    lista.map(x => `<tr><td>${esc(x.nombre)}${x.region && x.region !== x.nombre ? ` <small style="color:var(--gris)">${esc(x.region)}</small>` : ""}</td>
+      <td class="der num">${etoWebN(x.visitantes)}</td><td class="der num">${etoWebSeg(x.seg_prom)}</td></tr>`).join("") + "</tbody></table></div>";
+}
+function etoWebNomPagina(p, t){
+  const nom = { "/": "Inicio", "/alimentos/tropicales/": "Ficha Tropicales", "/alimentos/green-formula/": "Ficha Green Formula",
+    "/alimentos/peces-de-fondo/": "Ficha Peces de Fondo", "/alimentos/goldfish/": "Ficha Goldfish" }[p];
+  return nom || t || p;
+}
+function etoWebPaginas(lista){
+  if (!lista.length) return '<div class="vacio" style="padding:20px"><b>Sin visitas en el período</b></div>';
+  return `<div class="tabla-wrap" style="box-shadow:none;border-radius:0"><table class="eto-tabla"><thead><tr>
+      <th>Página</th><th class="der">Vistas</th><th class="der">Visitantes</th><th class="der">Tiempo prom.</th></tr></thead><tbody>` +
+    lista.map(x => `<tr><td><b>${esc(etoWebNomPagina(x.nombre, x.titulo))}</b> <small style="color:var(--gris)">${esc(x.nombre)}</small></td>
+      <td class="der num">${etoWebN(x.vistas)}</td><td class="der num">${etoWebN(x.visitantes)}</td><td class="der num">${etoWebSeg(x.seg_prom)}</td></tr>`).join("") + "</tbody></table></div>";
+}
+function etoWebRecientes(lista){
+  if (!lista.length) return '<div class="vacio" style="padding:20px"><b>Sin visitas en el período</b></div>';
+  return `<div class="tabla-wrap" style="box-shadow:none;border-radius:0"><table class="eto-tabla"><thead><tr>
+      <th>Cuándo</th><th>Desde</th><th>Lugar</th><th>Dispositivo</th><th>Entró a</th><th class="der">Páginas</th><th class="der">Tiempo</th><th>Hizo</th></tr></thead><tbody>` +
+    lista.map(x => {
+      const lugar = [x.ciudad, x.pais && x.pais !== "AR" ? x.pais : x.region].filter(Boolean).join(", ") || "—";
+      const hizo = [x.pedido ? '<span class="chip ok">Pedido</span>' : "", x.carrito && !x.pedido ? '<span class="chip alerta">Carrito</span>' : "",
+        x.planilla ? '<span class="chip eto">Planilla</span>' : "", x.nueva ? '<span class="chip gris">Nuevo</span>' : ""].join(" ");
+      return `<tr><td class="num">${new Date(x.inicio).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</td>
+        <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${etoWebCol(x.origen)};margin-right:6px"></span>${esc(x.origen)}</td>
+        <td>${esc(lugar)}</td><td>${esc(x.dispositivo || "—")}</td><td>${esc(etoWebNomPagina(x.entrada))}</td>
+        <td class="der num">${etoWebN(x.paginas)}</td><td class="der num">${etoWebSeg(x.segundos)}</td><td>${hizo}</td></tr>`;
+    }).join("") + "</tbody></table></div>";
 }
 
 /* ================= RESUMEN (dashboard) ================= */
