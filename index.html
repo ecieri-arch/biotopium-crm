@@ -388,6 +388,48 @@ body.blanco .topbar .btn-icono{color:var(--marino)}
 .apar-op small{font-size:12px;color:var(--gris);line-height:1.35}
 .apar-muestra{height:46px;border-radius:8px;display:flex;overflow:hidden;border:1px solid var(--linea)}
 .apar-muestra i{display:block}
+/* ---------- COMPARATIVO DE VENDEDORES (Inicio) ---------- */
+:root{--vs-1:#1E8FB0;--vs-2:#D9661F;--vs-3:#8B5CF6;--vs-4:#2E9E6B}
+body.oscuro{--vs-1:#2FA7CA;--vs-2:#E07B3A;--vs-3:#8B7CF6;--vs-4:#22A884}
+.vs-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.vs-head h3{margin-bottom:2px}
+.vs-head p{font-size:13px;color:var(--gris)}
+.vs-meses{display:flex;gap:6px;flex-wrap:wrap}
+.vs-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;align-items:stretch}
+.vs-duelo{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px}
+.vs-nom{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600}
+.vs-nom i,.vs-tabla th i{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.vs-tot{font-size:27px;font-weight:700;color:var(--profundo);line-height:1.15;margin-top:4px;white-space:nowrap}
+.vs-var{font-size:12.5px;color:var(--gris);margin-top:3px}
+.vs-barra{display:flex;gap:2px;height:14px;margin:14px 0 5px}
+.vs-barra div{min-width:3px}
+.vs-barra div:first-child{border-radius:4px 0 0 4px}.vs-barra div:last-child{border-radius:0 4px 4px 0}
+.vs-pct{display:flex;justify-content:space-between;font-size:12.5px;color:var(--gris)}
+.vs-pct b{color:var(--tinta);font-size:13.5px}
+.vs-tabla{min-width:0;margin-top:12px;font-size:13.5px}
+.vs-tabla thead th{background:none;padding:6px 0 6px 10px;text-transform:none;letter-spacing:0;font-size:12.5px}
+.vs-tabla th:first-child,.vs-tabla td:first-child{padding-left:0;color:var(--gris)}
+.vs-tabla td{padding:7px 0 7px 10px}
+.vs-tabla tbody tr:hover{background:none}
+.vs-graf{position:relative;display:flex;flex-direction:column;min-height:270px}
+.vs-graf h4{font-size:13px;font-weight:600;color:var(--gris);margin-bottom:6px}
+.vs-lienzo{flex:1;position:relative;min-height:240px}
+.vs-lienzo svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.vs-lienzo text{font-size:11.5px;fill:var(--gris);font-family:'DM Sans',system-ui,sans-serif}
+.vs-lienzo text.n{fill:var(--tinta);font-weight:600;font-size:12.5px}
+.vs-tip{position:absolute;top:0;pointer-events:none;background:var(--card);color:var(--tinta);border:1px solid var(--linea);
+  box-shadow:var(--sombra-hover);border-radius:10px;padding:8px 11px;font-size:12.5px;line-height:1.5;white-space:nowrap;z-index:4;display:none}
+.vs-tip b{font-variant-numeric:tabular-nums}
+.vs-tip i{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px}
+.vs-est{display:flex;gap:11px;align-items:center;margin-top:12px;padding:10px 12px;border-radius:11px;background:var(--superficie);border:1px solid var(--linea);font-size:13px;color:var(--gris)}
+.vs-est>div{display:flex;flex-wrap:wrap;gap:1px 14px}
+.vs-est>div>b{flex-basis:100%;color:var(--tinta)}.vs-est span b{color:var(--tinta)}
+.vs-est-ic{width:32px;height:32px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;background:var(--grad-b)}
+.vs-est-ic svg,.metrica .icono svg{width:19px;height:19px}
+.vs-pie{font-size:12.5px;color:var(--gris);margin-top:14px;padding-top:12px;border-top:1px solid var(--linea)}
+@media(min-width:900px){#dash-metricas{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}}
+@media(max-width:899px){.vs-grid{grid-template-columns:minmax(0,1fr);gap:20px}.vs-tot{font-size:22px}
+  .vs-meses{width:100%}.vs-meses .btn{flex:1;padding:8px 4px}}
 /* Toggle de descuento por efectivo */
 .efec-toggle{display:flex;align-items:center;gap:9px;border:1.5px dashed var(--linea);border-radius:11px;padding:9px 12px;
   font-size:14px;font-weight:600;color:var(--tinta);cursor:pointer;margin-bottom:8px}
@@ -509,6 +551,7 @@ tr.eto-total td{background:var(--superficie-2);border-top:1.5px solid var(--line
         <div class="acciones"><button class="btn btn-primario" onclick="abrirNuevaVenta()">+ Nueva venta</button></div>
       </div>
       <div class="grid-metricas" id="dash-metricas"></div>
+      <div class="card" id="dash-vs" style="margin-bottom:16px;display:none"></div>
       <div class="grid-2" style="margin-bottom:16px">
         <div class="card">
           <h3>Ventas · últimos 30 días</h3>
@@ -1778,7 +1821,7 @@ async function traerPorIds(armar, ids, lote = 150){
 async function estOperacionesDesde(desde, hasta){
   try {
     const iso = desde.toISOString(), isoH = hasta ? hasta.toISOString() : null;
-    const qv = () => { let q = sb.from("est_ventas").select("id,total,costo_total,pagos,estado,created_at,cliente_nombre")
+    const qv = () => { let q = sb.from("est_ventas").select("id,total,costo_total,pagos,estado,created_at,cliente_nombre,vendedor_id")
       .eq("estado", "completada").gte("created_at", iso); if (isoH) q = q.lte("created_at", isoH); return q.order("id"); };
     const qp = () => { let q = sb.from("est_proyectos").select("id,nombre,precio_total,mano_obra,pagos,estado,cerrado_at")
       .eq("estado", "cerrado").gte("cerrado_at", iso); if (isoH) q = q.lte("cerrado_at", isoH); return q.order("id"); };
@@ -1792,7 +1835,7 @@ async function estOperacionesDesde(desde, hasta){
     }
     const op = (tipo, o, total, costo, fecha, nombre) => {
       const imp = impCalc(o.pagos, total, costo, true).sin_ganancias;
-      return { tipo, id: o.id, nombre, fecha: new Date(fecha), total, costo, impuestos: imp,
+      return { tipo, id: o.id, nombre, vendedor_id: o.vendedor_id || null, fecha: new Date(fecha), total, costo, impuestos: imp,
                aporte: (total - costo - imp) * 0.5 };
     };
     return [
@@ -1803,16 +1846,204 @@ async function estOperacionesDesde(desde, hasta){
   } catch (e) { return []; }
 }
 
+/* ---------------- COMPARATIVO DE VENDEDORES (Inicio, para todos) ----------------
+   Mes en curso + los anteriores hasta completar VS_MESES. Usa las mismas ventas que ya cargó el Inicio, así que
+   vendedores + otros usuarios cierra con "Facturación del mes": ventas completadas de Biotopium, sin alimento Estopium.
+   Lo que cada uno vendió de El Estuario va en un renglón aparte y no suma en ningún total de la tarjeta.
+   La ganancia por vendedor solo la ve el admin. */
+const VS_MESES = 3;
+const vsCol = k => `var(--vs-${k % 4 + 1})`;
+const vsCorto = n => n >= 1e6 ? "$ " + (n / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 1 }) + " M"
+  : n >= 1e3 ? "$ " + Math.round(n / 1e3) + " mil" : "$ " + Math.round(n);
+function vsPreparar(ok, est, perfiles){
+  const cont = $("dash-vs");
+  if (!cont) return;
+  const ops = [
+    ...ok.map(v => ({ v: v.vendedor_id, f: new Date(v.created_at), tot: ventaARS(v), gan: gananciaARS(v), n: bioCuenta(v) ? 1 : 0, est: 0, nEst: 0 })),
+    ...est.map(o => ({ v: o.vendedor_id, f: o.fecha, tot: 0, gan: 0, n: 0, est: o.total, nEst: 1 }))
+  ];
+  // Vendedores de Biotopium: los activos, más los dados de baja que todavía tengan ventas en el período
+  const vend = (perfiles || []).filter(u => u.rol === "vendedor" && !u.fuera_biotopium && !u.eto_socio
+    && (u.activo !== false || ops.some(o => o.v === u.id)));
+  if (!vend.length){ cont.style.display = "none"; return; }
+  const h = new Date();
+  const meses = Array.from({ length: VS_MESES }, (_, k) => {
+    const d = new Date(h.getFullYear(), h.getMonth() - k, 1);
+    const nom = d.toLocaleDateString("es-AR", { month: "long" });
+    return { d, fin: new Date(d.getFullYear(), d.getMonth() + 1, 1), nom, cap: nom[0].toUpperCase() + nom.slice(1), corto: nom.slice(0, 3) };
+  });
+  state.vs = { ops, vend, meses, sel: 0 };   // siempre abre en el mes en curso
+  cont.style.display = "";
+  vsRender();
+}
+function vsElegir(k){ state.vs.sel = k; vsRender(); }
+function vsSuma(desde, hasta, id){
+  const r = { tot: 0, gan: 0, n: 0, est: 0, nEst: 0 };
+  state.vs.ops.forEach(o => {
+    if (o.f < desde || o.f >= hasta || (id !== undefined && o.v !== id)) return;
+    r.tot += o.tot; r.gan += o.gan; r.n += o.n; r.est += o.est; r.nEst += o.nEst;
+  });
+  return r;
+}
+function vsRender(){
+  const { vend, meses, sel } = state.vs;
+  const todo = sel === "todo", hoy = new Date(), esAdmin = state.perfil?.rol === "admin";
+  const m = todo ? null : meses[sel], ult = meses[meses.length - 1];
+  const desde = todo ? ult.d : m.d, hasta = todo ? meses[0].fin : m.fin;
+  const filas = vend.map((u, k) => ({ u, col: vsCol(k), ...vsSuma(desde, hasta, u.id) }));
+  const total = vsSuma(desde, hasta).tot, entre = filas.reduce((s, f) => s + f.tot, 0), otros = total - entre;
+
+  // Mes en curso: contra el mismo tramo del mes anterior. Meses cerrados: contra el mes entero anterior.
+  let prev = null, contra = "";
+  if (!todo && sel + 1 < meses.length){
+    const a = meses[sel + 1];
+    let corte = a.fin; contra = a.corto;
+    if (sel === 0){
+      const dia = Math.min(hoy.getDate(), new Date(a.fin - 1).getDate());
+      corte = new Date(a.d.getFullYear(), a.d.getMonth(), dia, hoy.getHours(), hoy.getMinutes(), hoy.getSeconds());
+      contra = `1–${dia} ${a.corto}`;
+    }
+    prev = vend.map(u => vsSuma(a.d, corte, u.id).tot);
+  }
+  const variacion = (f, k) => {
+    if (!prev) return "";
+    if (!(prev[k] > 0)) return `Sin ventas en ${contra}`;
+    const p = Math.round((f.tot - prev[k]) / prev[k] * 100);
+    return `<span style="color:var(--${p >= 0 ? "ok" : "rojo"});font-weight:600">${p >= 0 ? "▲" : "▼"} ${Math.abs(p)}%</span> vs. ${contra}`;
+  };
+  const sub = todo ? `De ${ult.nom} a hoy` : sel === 0 ? `Del 1 al ${hoy.getDate()} de ${m.nom} · mes en curso` : `${m.cap}, mes completo`;
+  const conEst = filas.filter(f => f.nEst);
+  const fila = (rot, val) => `<tr><td>${rot}</td>${filas.map(f => `<td class="der num">${val(f)}</td>`).join("")}</tr>`;
+  const boton = (k, txt) => `<button class="btn btn-chico ${sel === k ? "btn-primario" : "btn-borde"}" aria-pressed="${sel === k}"
+    onclick="vsElegir(${k === "todo" ? "'todo'" : k})">${txt}</button>`;
+
+  $("dash-vs").innerHTML = `
+    <div class="vs-head">
+      <div><h3>${vend.map(u => esc(u.nombre)).join(" vs. ")}</h3><p>${sub}</p></div>
+      <div class="vs-meses">${meses.map((x, k) => boton(k, x.cap)).join("")}${boton("todo", VS_MESES + " meses")}</div>
+    </div>
+    <div class="vs-grid">
+      <div>
+        <div class="vs-duelo">${filas.map((f, k) => `
+          <div><div class="vs-nom"><i style="background:${f.col}"></i>${esc(f.u.nombre)}</div>
+            <div class="vs-tot num">${fmtARS.format(f.tot)}</div>
+            ${prev ? `<div class="vs-var">${variacion(f, k)}</div>` : ""}</div>`).join("")}</div>
+        ${entre > 0 ? `<div class="vs-barra">${filas.filter(f => f.tot > 0).map(f => `<div style="flex:${f.tot} 0 0;background:${f.col}"></div>`).join("")}</div>
+        <div class="vs-pct">${filas.map(f => `<span><b class="num">${Math.round(f.tot / entre * 100)}%</b> ${esc(f.u.nombre)}</span>`).join("")}</div>` : ""}
+        <table class="vs-tabla"><thead><tr><th></th>${filas.map(f => `<th class="der">${esc(f.u.nombre)}</th>`).join("")}</tr></thead><tbody>
+          ${fila("Cantidad de ventas", f => f.n)}
+          ${fila("Ticket promedio", f => f.n ? fmtARS.format(f.tot / f.n) : "—")}
+          ${esAdmin ? fila("Ganancia estimada", f => `<b>${fmtARS.format(f.gan)}</b>`) : ""}
+        </tbody></table>
+        ${conEst.length ? `<div class="vs-est"><span class="vs-est-ic">${ICONOS.estuario}</span>
+          <div><b>El Estuario, aparte</b>${conEst.map(f => `<span>${esc(f.u.nombre)} <b class="num">${fmtARS.format(f.est)}</b> · ${f.nEst} venta${f.nEst > 1 ? "s" : ""}</span>`).join("")}</div></div>` : ""}
+      </div>
+      <div class="vs-graf"><h4>${todo ? "Facturado por mes" : "Facturado acumulado, día por día"}</h4>
+        <div class="vs-lienzo" id="vs-lienzo"></div></div>
+    </div>
+    <div class="vs-pie">Ventas completadas de Biotopium, sin El Estuario ni alimento Estopium.${esAdmin ? " La ganancia es neta de IVA, IIBB y tarjeta." : ""}${
+      otros > 0.5 ? ` Otros usuarios cargaron ${fmtARS.format(otros)} en este período.` : ""}</div>`;
+  vsDibujar();
+  if (!state.vsObs && window.ResizeObserver) state.vsObs = new ResizeObserver(() => { if ($("vs-lienzo")) vsDibujar(); });
+  if (state.vsObs){ state.vsObs.disconnect(); state.vsObs.observe($("vs-lienzo")); }
+}
+function vsDibujar(){
+  const caja = $("vs-lienzo"); if (!caja) return;
+  const W = caja.clientWidth, H = caja.clientHeight; if (!W || !H) return;
+  const { vend, meses, sel, ops } = state.vs, todo = sel === "todo";
+  const arr = todo ? meses.slice().reverse() : null;
+  const largoNom = Math.max(...vend.map(u => (u.nombre || "").length));
+  const izq = 46, der = todo ? 6 : 16 + largoNom * 7, arriba = 16, abajo = 24;
+  const iw = W - izq - der, ih = H - arriba - abajo;
+
+  // Series: acumulado diario del mes, o total por mes
+  let series, nX;
+  if (todo){
+    nX = arr.length;
+    series = vend.map(u => arr.map(x => vsSuma(x.d, x.fin, u.id).tot));
+  } else {
+    const m = meses[sel], dias = new Date(m.fin - 1).getDate(), hasta = sel === 0 ? new Date().getDate() : dias;
+    nX = dias;
+    series = vend.map(u => {
+      const dia = Array(hasta).fill(0);
+      ops.forEach(o => { if (o.v === u.id && o.f >= m.d && o.f < m.fin && o.f.getDate() <= hasta) dia[o.f.getDate() - 1] += o.tot; });
+      let a = 0; const ac = dia.map(x => a += x); ac.dia = dia; return ac;
+    });
+  }
+  const max = Math.max(...series.flat(), 1);
+  const base = Math.pow(10, Math.floor(Math.log10(max / 4)));
+  const paso = [1, 2, 2.5, 5, 10].map(k => k * base).find(k => k * 4 >= max) || base * 10;
+  const tope = Math.max(Math.ceil(max / paso), 1) * paso;
+  const y = v => arriba + ih - v / tope * ih;
+  let g = "";
+  for (let v = 0; v <= tope + 1; v += paso)
+    g += `<line x1="${izq}" x2="${W - der}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--linea)"/>
+      <text x="${izq - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${v ? (v / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 2 }) + " M" : "0"}</text>`;
+
+  if (todo){
+    const grupo = iw / nX, an = Math.min(44, (grupo - 24) / vend.length - 2);
+    arr.forEach((x, j) => {
+      const cx = izq + grupo * j + grupo / 2, x0 = cx - (an + 2) * vend.length / 2 + 1;
+      vend.forEach((u, k) => {
+        const v = series[k][j], hB = Math.max(v / tope * ih, v > 0 ? 2 : 0), bx = x0 + k * (an + 2), by = arriba + ih - hB, r = Math.min(4, hB);
+        g += `<path d="M${bx.toFixed(1)} ${(by + hB).toFixed(1)}V${(by + r).toFixed(1)}q0 ${-r} ${r} ${-r}h${(an - 2 * r).toFixed(1)}q${r} 0 ${r} ${r}V${(by + hB).toFixed(1)}Z" fill="${vsCol(k)}"/>
+          <text class="n" x="${(bx + an / 2).toFixed(1)}" y="${(by - 6).toFixed(1)}" text-anchor="middle">${(v / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 1 })}</text>`;
+      });
+      g += `<text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle">${x.cap}${j === nX - 1 ? " (al " + new Date().getDate() + ")" : ""}</text>`;
+    });
+  } else {
+    const px = d => izq + (nX > 1 ? d / (nX - 1) : 0) * iw;
+    [1, 8, 15, 22, nX].forEach(d => { g += `<text x="${px(d - 1).toFixed(1)}" y="${H - 6}" text-anchor="middle">${d}</text>`; });
+    // Nombre al final de cada línea; si terminan muy cerca se separan para que no se pisen
+    const fin = series.map((s, k) => ({ k, x: px(s.length - 1), y: y(s[s.length - 1]) })).sort((a, b) => a.y - b.y);
+    fin.forEach((f, i) => { f.ty = i && f.y - fin[i - 1].ty < 15 ? fin[i - 1].ty + 15 : f.y; });
+    series.forEach((s, k) => {
+      g += `<polyline points="${s.map((v, d) => px(d).toFixed(1) + "," + y(v).toFixed(1)).join(" ")}" fill="none" stroke="${vsCol(k)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    });
+    fin.forEach(f => {
+      g += `<circle cx="${f.x.toFixed(1)}" cy="${f.y.toFixed(1)}" r="4.5" fill="${vsCol(f.k)}" stroke="var(--card)" stroke-width="2"/>
+        <text class="n" x="${(f.x + 10).toFixed(1)}" y="${(f.ty + 4).toFixed(1)}">${esc(vend[f.k].nombre)}</text>`;
+    });
+    g += `<line id="vs-cruz" y1="${arriba}" y2="${arriba + ih}" stroke="var(--gris)" stroke-dasharray="3 3" style="display:none"/>`;
+  }
+  const resumen = vend.map((u, k) => `${u.nombre}: ${series[k].map(vsCorto).slice(todo ? 0 : -1).join(", ")}`).join(". ");
+  caja.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc((todo ? "Facturado por mes. " : "Facturado acumulado. ") + resumen)}">${g}</svg><div class="vs-tip" id="vs-tip"></div>`;
+
+  // Detalle al pasar el mouse o tocar
+  const tip = $("vs-tip"), cruz = $("vs-cruz");
+  const ocultar = () => { tip.style.display = "none"; if (cruz) cruz.style.display = "none"; };
+  const mover = e => {
+    const x = e.clientX - caja.getBoundingClientRect().left;
+    let j, cx, tit;
+    if (todo){
+      j = Math.max(0, Math.min(nX - 1, Math.floor((x - izq) / (iw / nX)))); cx = izq + iw / nX * (j + .5); tit = arr[j].cap;
+    } else {
+      j = Math.max(0, Math.min(series[0].length - 1, Math.round((x - izq) / iw * (nX - 1)))); cx = izq + j / (nX - 1) * iw;
+      tit = `${j + 1} de ${meses[sel].nom}`;
+      cruz.setAttribute("x1", cx); cruz.setAttribute("x2", cx); cruz.style.display = "";
+    }
+    tip.innerHTML = `<div style="color:var(--gris)">${tit}</div>` + vend.map((u, k) =>
+      `<div><i style="background:${vsCol(k)}"></i>${esc(u.nombre)} <b>${fmtARS.format(series[k][j])}</b>${
+        !todo && series[k].dia[j] ? ` <span style="color:var(--gris)">(+${vsCorto(series[k].dia[j])} ese día)</span>` : ""}</div>`).join("");
+    tip.style.display = "block";
+    const w = tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(W - w, cx + 12 + w > W ? cx - w - 12 : cx + 12)) + "px";
+  };
+  caja.onpointermove = mover; caja.onpointerdown = mover; caja.onpointerleave = ocultar;
+}
+
 async function renderDashboard(){
   $("dash-fecha").textContent = new Date().toLocaleDateString("es-AR",
     { weekday:"long", day:"numeric", month:"long" });
   const desde30 = new Date(Date.now() - 29 * 864e5); desde30.setHours(0,0,0,0);
   const inicioMes = new Date(); inicioMes.setDate(1); inicioMes.setHours(0,0,0,0);
   const inicioMesPrev = new Date(inicioMes); inicioMesPrev.setMonth(inicioMesPrev.getMonth() - 1);
+  // El comparativo de vendedores mira VS_MESES meses; el resto del Inicio sigue filtrando por su propio período
+  const inicioVS = new Date(inicioMes); inicioVS.setMonth(inicioVS.getMonth() - (VS_MESES - 1));
 
-  const [{ data: ventas30 }, { data: leadsAct }, { data: comprasMes }, { data: movMes }, { data: ventasCC }, { data: abonosAll }, { data: gastosMesData }] = await Promise.all([
-    traerTodo(() => sb.from("ventas").select("id,total,moneda,tipo_cambio,margen_pct,tipo,estado,created_at,pagos")
-      .gte("created_at", inicioMesPrev.toISOString()).order("created_at").order("id")),
+  const [{ data: ventas30 }, { data: leadsAct }, { data: comprasMes }, { data: movMes }, { data: ventasCC }, { data: abonosAll }, { data: gastosMesData }, { data: perfVS }] = await Promise.all([
+    traerTodo(() => sb.from("ventas").select("id,vendedor_id,total,moneda,tipo_cambio,margen_pct,tipo,estado,created_at,pagos")
+      .gte("created_at", inicioVS.toISOString()).order("created_at").order("id")),
     traerTodo(() => sb.from("leads").select("id,estado").not("estado", "in", '("ganado","perdido")').order("id")),
     traerTodo(() => sb.from("compras").select("id,monto,tipo,created_at").gte("created_at", inicioMesPrev.toISOString()).order("id")),
     traerTodo(() => sb.from("movimientos_stock").select("id,tipo,cantidad,costo_usd,tipo_cambio,created_at")
@@ -1820,11 +2051,12 @@ async function renderDashboard(){
     // Cuentas por cobrar: TODAS las ventas completadas y TODOS los abonos (antes se cortaba en 1000 filas)
     traerTodo(() => sb.from("ventas").select("id,total,moneda,tipo_cambio,pagado,estado,cliente_id").eq("estado", "completada").order("id")),
     traerTodo(() => sb.from("abonos").select("id,monto").order("id")),
-    traerTodo(() => sb.from("gastos").select("id,fecha,monto,moneda,tipo_cambio,categoria").gte("fecha", inicioMes.toISOString().slice(0,10)).order("id"))
+    traerTodo(() => sb.from("gastos").select("id,fecha,monto,moneda,tipo_cambio,categoria").gte("fecha", inicioMes.toISOString().slice(0,10)).order("id")),
+    sb.from("perfiles").select("*").order("nombre")
   ]);
-  await Promise.all([cargarProductosData(), etoCargarAjustes(inicioMesPrev), bioCargar(inicioMesPrev)]);
-  // Operaciones de El Estuario del período (suman a la facturación; si falla, el Inicio sigue sin ellas)
-  const est = await estOperacionesDesde(inicioMesPrev);
+  await Promise.all([cargarProductosData(), etoCargarAjustes(inicioVS), bioCargar(inicioVS)]);
+  // Operaciones de El Estuario del período: van en su propia tarjeta, NO suman a la facturación del Inicio
+  const est = await estOperacionesDesde(inicioVS);
 
   // Envíos (query aparte y tolerante: si falta la migración SQL, la card no se muestra)
   let envMes = null, envPend = 0;
@@ -1855,11 +2087,10 @@ async function renderDashboard(){
   const tramoPrev = `1–${cortePrev.getDate()} ${cortePrev.toLocaleDateString("es-AR", { month: "short" }).replace(".", "")}`;
   const mesPrev = ok.filter(v => new Date(v.created_at) >= inicioMesPrev && new Date(v.created_at) < cortePrev);
   const estMes = est.filter(o => o.fecha >= inicioMes);
-  const estPrev = est.filter(o => o.fecha >= inicioMesPrev && o.fecha < cortePrev);
   const totBio = mesActual.reduce((s,v) => s + enARS(v), 0);
   const totEst = estMes.reduce((s,o) => s + o.total, 0);
-  const totMes = totBio + totEst;
-  const totPrev = mesPrev.reduce((s,v) => s + enARS(v), 0) + estPrev.reduce((s,o) => s + o.total, 0);
+  const totMes = totBio;
+  const totPrev = mesPrev.reduce((s,v) => s + enARS(v), 0);
   const varPct = totPrev > 0 ? Math.round((totMes - totPrev) / totPrev * 100) : null;
   const impMes = mesActual.reduce((s,v) => s + ((Number(v.margen_pct) || 0) > 0 ? impVentaARS(v) : 0), 0);
   const ganEst = estMes.reduce((s,o) => s + o.aporte, 0);
@@ -1878,7 +2109,7 @@ async function renderDashboard(){
   const mermasMes = (movMes || []).filter(m => m.tipo === "merma" || m.tipo === "consumo")
     .reduce((s,m) => s + Number(m.cantidad) * Number(m.costo_usd || 0) * Number(m.tipo_cambio || 1), 0);
   const neto = ganMes - mermasMes - gastosMes;
-  const rentab = totMes > 0 ? Math.round(ganMes / totMes * 100) : 0;
+  const rentab = totMes > 0 ? Math.round((ganMes - ganEst) / totMes * 100) : 0;   // Biotopium sobre Biotopium
   // Cuentas por cobrar (global): saldos de ventas − abonos
   const okCC = (ventasCC || []).filter(v => v.estado === "completada");
   const saldoTotal = okCC.reduce((s,v) => s + saldoARS(v), 0);
@@ -1898,8 +2129,7 @@ async function renderDashboard(){
     const d = new Date(hoy0); d.setDate(d.getDate() - (29 - k));
     const d2 = new Date(d); d2.setDate(d2.getDate() + 1);
     return ok.filter(v => { const t = new Date(v.created_at); return t >= d && t < d2; })
-      .reduce((s,v) => s + enARS(v), 0)
-      + est.filter(o => o.fecha >= d && o.fecha < d2).reduce((s,o) => s + o.total, 0);
+      .reduce((s,v) => s + enARS(v), 0);
   });
   const maxS = Math.max(...serie30, 1);
   const pts = serie30.map((v, k) => `${(k / 29 * 100).toFixed(1)},${(30 - v / maxS * 26).toFixed(1)}`).join(" ");
@@ -1913,7 +2143,10 @@ async function renderDashboard(){
     <div class="metrica" style="padding-bottom:34px"><div class="icono">💰</div><div class="rotulo">Facturación del mes</div>
       <div class="valor num">${fmtARS.format(totMes)}</div>
       <div class="extra" style="color:${varPct === null ? "var(--gris)" : varPct >= 0 ? "var(--ok)" : "var(--rojo)"}">${varPct === null ? "Sin datos del mes anterior"
-        : (varPct >= 0 ? "▲ " : "▼ ") + Math.abs(varPct) + "% vs. " + tramoPrev}${totEst ? `<br><span style="color:var(--gris)">incluye El Estuario ${fmtARS.format(totEst)}</span>` : ""}</div>${spark}</div>
+        : (varPct >= 0 ? "▲ " : "▼ ") + Math.abs(varPct) + "% vs. " + tramoPrev}</div>${spark}</div>
+    <div class="metrica" data-g="b" style="cursor:pointer" onclick="nav('estuario')"><div class="icono">${ICONOS.estuario}</div><div class="rotulo">Ventas de El Estuario</div>
+      <div class="valor num">${fmtARS.format(totEst)}</div>
+      <div class="extra">${estMes.length} venta${estMes.length === 1 ? "" : "s"} del mes · no suma a la facturación</div></div>
     <div class="metrica ok" data-g="b"><div class="icono">📈</div><div class="rotulo">Ganancia estimada</div>
       <div class="valor num">${esAdmin ? fmtARS.format(ganMes) : "—"}</div>
       <div class="extra">${esAdmin ? `Rentabilidad ${rentab}% · neta de IVA, IIBB y tarjeta (${fmtARS.format(impMes)})${ganEst ? `<br>incluye tu 50% del Estuario ${fmtARS.format(ganEst)}` : ""}` : "Visible para admin"}</div></div>
@@ -1930,7 +2163,7 @@ async function renderDashboard(){
       <div class="valor num">${fmtARS.format(porCobrar)}</div>
       <div class="extra">${porCobrar ? "Saldos de clientes pendientes" : "Todo cobrado"}</div></div>
     <div class="metrica"><div class="icono">🛒</div><div class="rotulo">Ventas del mes</div>
-      <div class="valor num">${nMes}${estMes.length ? ` <small style="font-size:14px;color:var(--gris)">+ ${estMes.length} Estuario</small>` : ""}</div>
+      <div class="valor num">${nMes}</div>
       <div class="extra">Ticket promedio ${fmtARS.format(ticket)}</div></div>
     ${envMes === null ? "" : `
     <div class="metrica ${envPend ? "alerta" : ""}" data-g="${envPend ? "d" : "b"}" style="cursor:pointer" onclick="nav('envios')">
@@ -1944,6 +2177,7 @@ async function renderDashboard(){
       <div class="valor num">${stockBajo.length}</div>
       <div class="extra">${conMinimo.length ? (stockBajo.length ? "Productos para reponer" : "Todo sobre su mínimo") : "Sin mínimos cargados"} · ${sinStockN} sin stock</div></div>`;
 
+  vsPreparar(ok, est, perfVS);
   renderDonaTipo(mesActual);
   renderTortaCategorias(mesActual.filter(bioCuenta).map(v => v.id));
   renderDashEstopium();
@@ -1957,10 +2191,6 @@ async function renderDashboard(){
   ok.forEach(v => {
     const k = v.created_at.slice(0,10);
     if (k in dias) dias[k] += enARS(v);
-  });
-  est.forEach(o => {
-    const k = o.fecha.toISOString().slice(0,10);
-    if (k in dias) dias[k] += o.total;
   });
   const max = Math.max(...Object.values(dias), 1);
   $("dash-barras").innerHTML = Object.entries(dias).map(([d, tot]) =>
