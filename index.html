@@ -879,6 +879,7 @@ tr.eto-total td{background:var(--superficie-2);border-top:1.5px solid var(--line
           <option value="producto.restaurado">Productos restaurados</option>
           <option value="comision.">Comisiones</option>
           <option value="estuario.">El Estuario</option>
+          <option value="caja_">Caja</option>
         </select>
         <input type="month" id="aud-mes" onchange="pintarAuditoria()">
       </div>
@@ -2468,7 +2469,10 @@ const AUD_ACCIONES = {
   "producto.borrado": ["rojo", "Producto borrado"], "producto.baja": ["alerta", "Producto eliminado"],
   "producto.fusion": ["agua", "Productos fusionados"], "producto.restaurado": ["ok", "Producto restaurado"],
   "comision.liquidada": ["gris", "Comisión liquidada"], "comision.anulada": ["rojo", "Comisión anulada"],
-  "estuario.liquidacion": ["agua", "Liquidación El Estuario"]
+  "estuario.liquidacion": ["agua", "Liquidación El Estuario"],
+  "caja_apertura": ["agua", "Caja: apertura"], "caja_cierre": ["gris", "Caja: cierre"],
+  "caja_reapertura": ["alerta", "Caja: reapertura"], "caja_correccion": ["alerta", "Caja: corrección"],
+  "caja_config": ["gris", "Caja: configuración"]
 };
 async function cargarAuditoria(){
   $("aud-tabla").innerHTML = '<div class="cargando">Cargando…</div>';
@@ -2504,7 +2508,7 @@ function pintarAuditoria(){
   const q = ($("aud-busca").value || "").toLowerCase().trim();
   const acc = $("aud-accion").value, mes = $("aud-mes").value;
   const lista = (state.aud || []).filter(a =>
-    (!acc || (acc.endsWith(".") ? a.accion.startsWith(acc) : a.accion === acc)) &&
+    (!acc || (/[._]$/.test(acc) ? a.accion.startsWith(acc) : a.accion === acc)) &&
     (!mes || diaLocal(a.created_at).slice(0, 7) === mes) &&
     (!q || `${a.descripcion || ""} ${a.usuario_nombre || ""} ${a.accion} ${a.entidad_id || ""} ${a.datos?.motivo || ""}`.toLowerCase().includes(q)));
   $("aud-tabla").innerHTML = !lista.length
