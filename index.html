@@ -361,6 +361,28 @@ th.stk-th:hover{color:var(--agua-fuerte)}
 .fin-mini{font-size:12px;color:var(--gris);display:block}
 @media(max-width:760px){.fin-kpis{grid-template-columns:repeat(2,1fr)}}
 
+/* ---------- CAJA DIARIA ---------- */
+.caja-hero{background:var(--card);border-radius:var(--radio);box-shadow:var(--sombra);padding:20px 22px;margin-bottom:16px}
+.caja-hero .ch-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.caja-hero .ch-rot{font-size:12px;font-weight:700;color:var(--gris);text-transform:uppercase;letter-spacing:.06em}
+.caja-hero .ch-valor{font-size:38px;font-weight:700;color:var(--profundo);line-height:1.1;margin-top:4px}
+.caja-hero .ch-sub{font-size:13px;color:var(--gris);margin-top:6px}
+.caja-cuenta{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--linea)}
+.caja-cuenta div span{display:block;font-size:11px;font-weight:700;color:var(--gris);text-transform:uppercase;letter-spacing:.05em}
+.caja-cuenta div b{font-size:17px;font-weight:700}
+.caja-aviso{border-radius:12px;padding:11px 14px;font-size:13.5px;margin-bottom:12px;background:var(--alerta-bg);color:var(--alerta);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.caja-aviso.rojo{background:var(--rojo-bg);color:var(--rojo)}
+.caja-aviso b{font-weight:700}
+.caja-dif{font-size:14px;font-weight:600;margin:4px 0 12px;min-height:20px}
+.caja-form{max-width:460px}
+.caja-form .field input.grande,.field input.grande{font-size:22px;font-weight:700;padding:12px 14px}
+.caja-bit{font-size:13px;color:var(--gris);display:grid;gap:6px;margin-top:6px}
+.caja-bit b{color:var(--tinta)}
+.caja-h3{font-size:13px;font-weight:700;color:var(--gris);text-transform:uppercase;letter-spacing:.06em;margin:22px 0 10px}
+#caja-hist tbody tr{cursor:pointer}
+@media(max-width:899px){.caja-hero .ch-valor{font-size:32px}.caja-hero{padding:16px}}
+body.blanco .caja-hero{border:1px solid var(--linea)}
+
 /* ============ TEMA BLANCO (fondo blanco puro, todo claro) ============ */
 body.blanco{--fondo:#FFFFFF;--superficie:#F6F9FA;--superficie-2:#FAFCFD;
   --sombra:0 1px 2px rgba(11,57,72,.04);--sombra-hover:0 2px 10px rgba(11,57,72,.09)}
@@ -773,6 +795,17 @@ tr.eto-total td{background:var(--superficie-2);border-top:1.5px solid var(--line
       <div class="tabla-wrap" id="gastos-tabla"></div>
     </section>
 
+    <!-- ===== CAJA DIARIA (efectivo del local) ===== -->
+    <section class="vista" id="view-caja">
+      <div class="vista-head">
+        <div><h2>Caja</h2><p id="caja-sub">Efectivo del local: apertura, movimientos del día y cierre</p></div>
+        <div class="acciones">
+          <button class="btn btn-borde" onclick="cargarCaja()">Actualizar</button>
+        </div>
+      </div>
+      <div id="caja-cuerpo"><div class="cargando">Cargando caja…</div></div>
+    </section>
+
     <!-- ===== EL ESTUARIO ===== -->
     <section class="vista" id="view-estuario">
       <div class="vista-head">
@@ -1170,6 +1203,7 @@ const ICONOS = {
   presupuestos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></svg>',
   estopium:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.6 20.1 7.3v9.4L12 21.4l-8.1-4.7V7.3z"/><path d="M12 8.3c-1.8 2.1-2.8 3.7-2.8 5a2.8 2.8 0 0 0 5.6 0c0-1.3-1-2.9-2.8-5z"/></svg>',
   gastos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-2.5-1.5L14 21l-2-1.5L10 21l-2.5-1.5L5 21z"/><path d="M9 8h6M9 12h5"/></svg>',
+  caja:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v5"/><rect x="2" y="11" width="20" height="9" rx="2"/><path d="M9.5 15.5h5"/><path d="M8 7.5h8"/></svg>',
   envios:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 8h13v9H1z"/><path d="M14 11h4l3 3v3h-7z"/><circle cx="6" cy="19" r="1.8"/><circle cx="17.5" cy="19" r="1.8"/></svg>',
   estuario:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/><path d="M3 20c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/><path d="M12 12a4 4 0 0 0 4-4c0-2.2-1.8-4-4-4S8 5.8 8 8a4 4 0 0 0 4 4z"/></svg>',
   stock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18v11H3z"/><path d="M5 9V5.5A1.5 1.5 0 0 1 6.5 4h11A1.5 1.5 0 0 1 19 5.5V9"/><path d="M9 13h6"/></svg>',
@@ -1187,6 +1221,7 @@ const VISTAS = [
   { id:"productos", nombre:"Productos y stock", corto:"Productos" },
   { id:"reportes",  nombre:"Reportes" },
   { id:"gastos",    nombre:"Gastos" },
+  { id:"caja",      nombre:"Caja", caja:true },
   { id:"comisiones", nombre:"Comisiones" },
   { id:"estopium",  nombre:"Estopium", eto:true, aparte:true },
   { id:"estuario",  nombre:"El Estuario" },
@@ -1204,12 +1239,12 @@ function construirNav(){
   const etoExtra = !!state.perfil?.eto_socio;   // usuario vinculado como socio de Estopium (ej. el partner de El Estuario)
   const visibles = partner ? VISTAS.filter(v => v.id === "estuario" || (v.id === "estopium" && etoExtra))
                  : socioEto ? VISTAS.filter(v => v.id === "estopium")
-                 : VISTAS.filter(v => (!v.admin || admin) && (!v.eto || admin || etoExtra));
+                 : VISTAS.filter(v => (!v.admin || admin) && (!v.eto || admin || etoExtra) && (!v.caja || cajaPuede()));
   $("sb-nav").innerHTML = visibles.map(v =>
     (v.aparte ? '<div class="sb-sep"></div>' : "") +
     `<button class="sb-item" data-v="${v.id}" onclick="nav('${v.id}')">${ICONOS[v.id]}<span>${v.nombre}</span></button>`
   ).join("");
-  $("bottom-nav").innerHTML = (partner ? (etoExtra ? ["estuario", "estopium"] : ["estuario"]) : socioEto ? ["estopium"] : admin ? [...NAV_MOBILE, "estopium", "finanzas"] : etoExtra ? [...NAV_MOBILE, "estopium"] : NAV_MOBILE).map(id => {
+  $("bottom-nav").innerHTML = (partner ? (etoExtra ? ["estuario", "estopium"] : ["estuario"]) : socioEto ? ["estopium"] : admin ? [...NAV_MOBILE, "estopium", "finanzas"] : etoExtra ? [...NAV_MOBILE, ...(cajaPuede() ? ["caja"] : []), "estopium"] : cajaPuede() ? [...NAV_MOBILE, "caja"] : NAV_MOBILE).map(id => {
     const v = VISTAS.find(x => x.id === id);
     return `<button class="bn-item" data-v="${id}" onclick="nav('${id}')">${ICONOS[id]}<span>${v.corto || v.nombre}</span></button>`;
   }).join("");
@@ -1221,6 +1256,7 @@ function nav(id){
   if (state.perfil?.rol === "partner" && id !== "estuario" && !(id === "estopium" && state.perfil?.eto_socio)) return;
   if (state.perfil?.rol === "socio_estopium" && id !== "estopium") return;
   if (id === "estopium" && !["admin","socio_estopium"].includes(state.perfil?.rol) && !state.perfil?.eto_socio) return;
+  if (id === "caja" && !cajaPuede()) return;
   vistaActual = id;
   document.querySelectorAll(".vista").forEach(v => v.classList.remove("activa"));
   $("view-" + id).classList.add("activa");
@@ -1235,6 +1271,7 @@ function nav(id){
     estopium: cargarEstopium, reportes: cargarReporte, config: cargarConfigVista,
     estuario: cargarEstuario,
     gastos: cargarGastos,
+    caja: cargarCaja,
     comisiones: cargarComisiones,
     auditoria: cargarAuditoria,
     finanzas: cargarFinanzas
@@ -7613,8 +7650,9 @@ async function cargarConfigVista(){
   const { data } = await sb.from("perfiles").select("*").order("nombre");
   state.perfiles = data || [];
   const hayFuera = state.perfiles.some(u => "fuera_biotopium" in u);   // columna de migracion-biotopium-sin-estopium.sql
+  const hayCaja = state.perfiles.some(u => "caja_acceso" in u);        // columna de migracion-caja.sql
   $("cfg-usuarios").innerHTML = `<table><thead><tr>
-      <th>Nombre</th><th>Email</th><th>Rol</th>${hayFuera ? '<th title="En No, todo lo que carga ese usuario queda fuera de la facturación y los reportes de Biotopium (el alimento Estopium sigue yendo a Estopium)">Cuenta para Biotopium</th>' : ""}<th>Estado</th><th></th>
+      <th>Nombre</th><th>Email</th><th>Rol</th>${hayFuera ? '<th title="En No, todo lo que carga ese usuario queda fuera de la facturación y los reportes de Biotopium (el alimento Estopium sigue yendo a Estopium)">Cuenta para Biotopium</th>' : ""}${hayCaja ? '<th title="Puede abrir y cerrar la caja de efectivo del local (solapa Caja). Los administradores siempre pueden.">Caja</th>' : ""}<th>Estado</th><th></th>
     </tr></thead><tbody>` +
     state.perfiles.map(u => `<tr>
       <td><b>${esc(u.nombre)}</b></td>
@@ -7627,6 +7665,9 @@ async function cargarConfigVista(){
       ${hayFuera ? `<td><label style="display:flex;align-items:center;gap:7px;font-size:13.5px;cursor:pointer;color:${u.fuera_biotopium ? "var(--alerta)" : "var(--gris)"}">
         <input type="checkbox" ${u.fuera_biotopium ? "" : "checked"} onchange="alternarFueraBio('${u.id}', !this.checked)" style="width:17px;height:17px;accent-color:var(--agua)">
         ${u.fuera_biotopium ? "No" : "Sí"}</label></td>` : ""}
+      ${hayCaja ? `<td>${u.rol === "admin" ? '<span style="color:var(--gris);font-size:13px">Siempre</span>'
+        : u.rol === "vendedor" ? `<input type="checkbox" ${u.caja_acceso ? "checked" : ""} onchange="alternarCajaAcceso('${u.id}', this.checked)" style="width:17px;height:17px;accent-color:var(--agua)" aria-label="Acceso a la caja">`
+        : '<span style="color:var(--gris)">—</span>'}</td>` : ""}
       <td><button class="btn btn-chico ${u.activo ? "btn-borde" : "btn-suave"}"
         ${u.id === state.user.id ? "disabled" : ""}
         onclick="alternarActivo('${u.id}', ${!u.activo})">${u.activo ? "Desactivar" : "Activar"}</button></td>
@@ -7799,6 +7840,11 @@ async function alternarFueraBio(id, fuera){
   toast(fuera ? "Lo que cargue ya no cuenta para Biotopium (el alimento Estopium sigue yendo a Estopium)" : "Lo que cargue vuelve a contar para Biotopium", "ok");
   cargarConfigVista();
 }
+async function alternarCajaAcceso(id, puede){
+  const { error } = await sb.from("perfiles").update({ caja_acceso: puede }).eq("id", id);
+  if (error) return toast("No se pudo actualizar: " + error.message, "error");
+  toast(puede ? "Ya puede abrir y cerrar la caja (lo ve cuando vuelve a entrar)" : "Ya no tiene acceso a la caja", "ok");
+}
 async function alternarActivo(id, activo){
   const { error } = await sb.from("perfiles").update({ activo }).eq("id", id);
   if (error) return toast("No se pudo actualizar: " + error.message, "error");
@@ -7858,6 +7904,8 @@ async function cargarFinanzas(){
   state.fin.autoOk = !dst.error && !cfg.error;
   state.fin.destinos = dst.data || [];
   state.fin.syncDesde = cfg.data?.sync_desde || null;
+  state.fin.cajaOk = !!cfg.data && "caja_cuenta_id" in cfg.data;   // migracion-caja.sql
+  state.fin.cajaCuentaId = cfg.data?.caja_cuenta_id || null;
   state.fin.errores = errs.data || [];
   finTab(state.fin.tab || "resumen");
 }
@@ -7919,7 +7967,7 @@ function renderFinResumen(){
     </div>
     <div class="fin-cuentas-row">${activas.map(c => `
       <div class="fin-cta">
-        <div class="fc-nom">${esc(c.nombre)} <span class="chip gris">${c.moneda}</span></div>
+        <div class="fc-nom">${esc(c.nombre)} <span class="chip gris">${c.moneda}</span>${c.id === state.fin.cajaCuentaId ? ' <span class="chip agua" title="Es la caja de efectivo del local: se abre y se cierra todos los días en la solapa Caja">Caja diaria</span>' : ""}</div>
         <div class="fc-saldo num">${fMoneda(c.saldo, c.moneda)}</div>
         <div class="fc-tipo">${finNombreTipoCta(c.tipo)}</div>
       </div>`).join("") || '<div class="vacio"><b>Sin cuentas</b>Creá la primera en la pestaña “Cajas y cuentas”.</div>'}
@@ -8881,7 +8929,7 @@ function renderFinCuentas(){
   $("fin-cuerpo").innerHTML = `
     <div class="fin-cuentas-row">${state.fin.cuentas.map(c => `
       <div class="fin-cta ${c.activa === false ? "inactiva" : ""}">
-        <div class="fc-nom">${esc(c.nombre)} <span class="chip gris">${c.moneda}</span></div>
+        <div class="fc-nom">${esc(c.nombre)} <span class="chip gris">${c.moneda}</span>${c.id === state.fin.cajaCuentaId ? ' <span class="chip agua" title="Es la caja de efectivo del local: se abre y se cierra todos los días en la solapa Caja">Caja diaria</span>' : ""}</div>
         <div class="fc-saldo num">${fMoneda(c.saldo, c.moneda)}</div>
         <div class="fc-tipo">${finNombreTipoCta(c.tipo)} · inicial ${fMoneda(c.saldo_inicial, c.moneda)}${c.moneda === "ARS" ? ` · ≈ ${fmtUSD2.format(finUSD(c.saldo, "ARS", tcHoy))}` : ""}</div>
         <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;align-items:center">
@@ -8891,6 +8939,7 @@ function renderFinCuentas(){
         </div>
       </div>`).join("") || '<div class="vacio"><b>Sin cuentas todavía</b>Creá la primera acá abajo.</div>'}
     </div>
+    ${finPanelCajaDiariaHTML()}
     <div class="fin-panel">
       <h4>Nueva cuenta</h4>
       <form onsubmit="crearFinCta(event)" class="filtros" style="margin:0">
@@ -8960,6 +9009,409 @@ async function guardarFinArqueo(e, id){
   if (error) return toast("No se pudo registrar: " + error.message, "error");
   toast("Arqueo registrado", "ok");
   cerrarModal();
+  await cargarFinanzas();
+}
+
+/* ==================================================================
+   CAJA DIARIA — apertura y cierre del efectivo del local.
+   Usa la caja de efectivo que ya existe en Finanzas: lee sus movimientos
+   (ventas, cobros, gastos, retiros) y no crea ni duplica ninguno.
+   Todo pasa por las RPC caja_* (migracion-caja.sql): el vendedor con
+   acceso ve solo esta caja; reabrir y corregir es solo de admin.
+   ================================================================== */
+const CAJA_CLASES = {
+  venta:   { nombre:"Venta",   chip:"ok" },
+  cobro:   { nombre:"Cobro",   chip:"ok" },
+  ingreso: { nombre:"Ingreso", chip:"agua" },
+  gasto:   { nombre:"Gasto",   chip:"alerta" },
+  pago:    { nombre:"Pago",    chip:"rojo" },
+  retiro:  { nombre:"Retiro",  chip:"gris" }
+};
+function cajaPuede(){
+  const p = state.perfil;
+  return !!p && (p.rol === "admin" || (p.rol === "vendedor" && !!p.caja_acceso));
+}
+const cajaP = n => fmtARS.format(Math.round(Number(n) || 0));
+const cajaSigno = n => (Number(n) < 0 ? "−" : "+") + fmtARS.format(Math.abs(Math.round(Number(n) || 0)));
+function cajaFecha(iso, largo){
+  const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+  const f = new Date(y, m - 1, d);
+  if (largo) return f.toLocaleDateString("es-AR", { weekday:"long", day:"numeric", month:"long" });
+  return f.toLocaleDateString("es-AR", { weekday:"short" }).replace(".", "") + " " + String(d).padStart(2, "0") + "/" + String(m).padStart(2, "0");
+}
+const cajaHora = t => t ? new Date(t).toLocaleTimeString("es-AR", { hour:"2-digit", minute:"2-digit", hour12:false }) : "";
+const cajaFH = t => t ? new Date(t).toLocaleString("es-AR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit", hour12:false }) : "";
+const cajaHayDif = n => Math.abs(Math.round(Number(n) || 0)) >= 1;
+function cajaDifChip(dif){
+  if (!cajaHayDif(dif)) return '<span class="chip ok">Sin diferencia</span>';
+  return Number(dif) < 0 ? `<span class="chip rojo">Faltante ${cajaSigno(dif)}</span>`
+                         : `<span class="chip alerta">Sobrante ${cajaSigno(dif)}</span>`;
+}
+/* Texto escrito → monto válido (o null si está vacío / no es un número) */
+function cajaMonto(v){
+  let s = String(v ?? "").trim().replace(/[$\s]/g, "");
+  if (!/\d/.test(s)) return null;
+  if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");   // "50.000" son cincuenta mil pesos, no 50
+  const n = numDec(s);
+  return n >= 0 ? n : null;
+}
+
+async function cargarCaja(silencioso){
+  if (!cajaPuede()) return;
+  if (!silencioso || !state.caja) $("caja-cuerpo").innerHTML = '<div class="cargando">Cargando caja…</div>';
+  const { data, error } = await sb.rpc("caja_estado");
+  if (error){
+    if (silencioso && state.caja) return;
+    const falta = /caja_estado|schema cache|does not exist|could not find/i.test(error.message);
+    $("caja-cuerpo").innerHTML = `<div class="vacio"><b>${falta ? "Falta correr la migración" : "No se pudo cargar la caja"}</b>${
+      falta ? "Ejecutá <b>migracion-caja.sql</b> en el SQL Editor de Supabase y recargá." : esc(error.message)}</div>`;
+    return;
+  }
+  state.caja = data;
+  renderCaja();
+}
+/* Dos personas comparten la caja: se refresca sola mientras está a la vista (sin pisar lo que se esté escribiendo) */
+setInterval(() => {
+  if (vistaActual !== "caja" || document.visibilityState !== "visible") return;
+  if ($("modal-fondo")?.classList.contains("abierto")) return;
+  if (!state.caja?.dia && cajaMonto($("cj-inicio")?.value) !== null) return;
+  cargarCaja(true);
+}, 60000);
+
+function renderCaja(){
+  const c = state.caja; if (!c) return;
+  const admin = !!c.admin;
+  if (!c.cuenta){
+    $("caja-cuerpo").innerHTML = `<div class="vacio"><b>Falta definir la caja de efectivo</b>${
+      admin ? "Elegila en Finanzas → Cajas y cuentas → Caja diaria del local." : "Pedile a un administrador que la configure."}</div>`;
+    return;
+  }
+  $("caja-sub").textContent = `Efectivo del local · ${c.cuenta.nombre} · cuenta solo efectivo: sin transferencias, tarjetas ni Mercado Pago`;
+  let h = (c.sin_cerrar || []).map(p => `
+    <div class="caja-aviso rojo">
+      <span>La caja del <b>${cajaFecha(p.fecha, true)}</b> quedó <b>sin cerrar</b> (la abrió ${esc(p.abrio_nombre || "—")} con ${cajaP(p.inicio)}).${
+        admin ? "" : " La cierra un administrador."}</span>
+      ${admin ? `<button class="btn btn-chico btn-borde" onclick="abrirCajaCierre('${p.fecha}')">Cerrar ese día</button>` : ""}
+    </div>`).join("");
+  const d = c.dia;
+  if (!d) h += cajaAperturaHTML(c);
+  else h += cajaTarjetaDiaHTML({ dia: d, entradas: c.entradas, salidas: c.salidas, esperado: c.esperado, esperado_actual: c.esperado_actual }, admin, true);
+  h += `<div class="caja-h3">Movimientos de efectivo de hoy</div>` + cajaMovsHTML(c.movs,
+    "Todavía no hay movimientos de efectivo cargados hoy.");
+  h += `<p class="fin-nota" style="text-align:left;margin-top:8px">Entra lo fechado hoy en efectivo: ventas, cobros de saldos, gastos y los retiros o ingresos que el administrador registra en Finanzas.</p>`;
+  h += cajaHistorialHTML(c);
+  $("caja-cuerpo").innerHTML = h;
+}
+
+/* ---------- apertura ---------- */
+function cajaAperturaHTML(c){
+  const a = c.anterior;
+  const ref = !a ? "Es la primera apertura: no hay cierre anterior para comparar."
+    : a.estado === "cerrada" ? `Cierre anterior (${cajaFecha(a.fecha)}${a.cerro_nombre ? ", cerró " + esc(a.cerro_nombre) : ""}): <b class="num">${cajaP(a.contado)}</b>`
+    : `El día anterior (${cajaFecha(a.fecha)}) quedó sin cerrar: no hay cierre para comparar.`;
+  return `<div class="caja-hero">
+    <div class="ch-rot">Caja de hoy · ${cajaFecha(c.hoy, true)}</div>
+    <h3 style="margin:6px 0 4px">Todavía no se abrió</h3>
+    <div class="ch-sub" style="margin-bottom:14px">Contá el efectivo que hay en la caja y cargalo. La apertura se hace una sola vez por día, la puede hacer cualquiera de los dos.<br>${ref}</div>
+    <form class="caja-form" onsubmit="guardarCajaApertura(event)">
+      <div class="field"><label>Efectivo contado al abrir *</label>
+        <input id="cj-inicio" class="grande num" inputmode="decimal" autocomplete="off" required placeholder="$ 0" oninput="cajaAvisoInicio()"></div>
+      <div class="caja-dif" id="cj-inicio-aviso"></div>
+      <div class="field"><label>Nota <small style="color:var(--gris);text-transform:none;letter-spacing:0">(opcional)</small></label>
+        <input id="cj-nota-ap" maxlength="300" placeholder="Ej: se dejó cambio de más"></div>
+      <button type="submit" class="btn btn-primario" id="cj-btn-abrir">Abrir caja</button>
+    </form>
+  </div>`;
+}
+/* Diferencia entre el inicio escrito y el cierre anterior (null si no hay con qué comparar) */
+function cajaDifInicio(){
+  const a = state.caja?.anterior;
+  const v = cajaMonto($("cj-inicio")?.value);
+  if (!a || a.estado !== "cerrada" || a.contado == null || v === null) return null;
+  return v - Number(a.contado);
+}
+function cajaAvisoInicio(){
+  const dif = cajaDifInicio(), el = $("cj-inicio-aviso");
+  const v = cajaMonto($("cj-inicio").value);
+  if (dif === null){ el.style.color = "var(--gris)"; el.textContent = v === null ? "" : `Vas a abrir con ${cajaP(v)}`; return; }
+  if (!cajaHayDif(dif)){ el.style.color = "var(--ok)"; el.textContent = `✓ ${cajaP(v)} · coincide con el cierre anterior`; return; }
+  el.style.color = "var(--rojo)";
+  el.textContent = `${cajaP(v)} · no coincide con el cierre anterior (${cajaP(state.caja.anterior.contado)}): ${dif < 0 ? "faltan" : "sobran"} ${cajaP(Math.abs(dif))}`;
+}
+async function guardarCajaApertura(e){
+  e.preventDefault();
+  const monto = cajaMonto($("cj-inicio").value);
+  if (monto === null) return toast("Cargá el efectivo contado (puede ser 0).", "error");
+  const dif = cajaDifInicio();
+  if (dif !== null && cajaHayDif(dif) &&
+      !confirm(`El inicio (${cajaP(monto)}) no coincide con el cierre anterior (${cajaP(state.caja.anterior.contado)}).\n${dif < 0 ? "Faltan" : "Sobran"} ${cajaP(Math.abs(dif))}.\n\n¿Abrir igual? La diferencia queda registrada en el historial.`)) return;
+  const btn = $("cj-btn-abrir"); btn.disabled = true; btn.textContent = "Abriendo…";
+  const { data, error } = await sb.rpc("caja_abrir", { p_contado: monto, p_nota: $("cj-nota-ap").value.trim() || null });
+  if (error){
+    btn.disabled = false; btn.textContent = "Abrir caja";
+    toast(error.message, "error");
+    if (/ya la abrió/i.test(error.message)) cargarCaja();   // el otro la abrió primero: mostrar la caja abierta
+    return;
+  }
+  state.caja = data; renderCaja();
+  toast("Caja abierta con " + cajaP(monto), "ok");
+}
+
+/* ---------- tarjeta de un día (abierto o cerrado) ---------- */
+function cajaTarjetaDiaHTML(x, admin, esHoy){
+  const d = x.dia, cerrada = d.estado === "cerrada";
+  const difIni = d.cierre_anterior != null ? Number(d.inicio) - Number(d.cierre_anterior) : 0;
+  const avisoIni = cajaHayDif(difIni) ? `<div class="caja-aviso" style="margin:14px 0 0"><span>El inicio no coincidió con el cierre anterior${d.fecha_anterior ? " (" + cajaFecha(d.fecha_anterior) + ")" : ""}:
+      se cerró con <b>${cajaP(d.cierre_anterior)}</b> y se abrió con <b>${cajaP(d.inicio)}</b> (${cajaSigno(difIni)}).</span></div>` : "";
+  const sinRef = d.fecha_anterior && d.cierre_anterior == null
+    ? `<div class="caja-aviso" style="margin:14px 0 0"><span>El día anterior (${cajaFecha(d.fecha_anterior)}) no tenía cierre cuando se abrió: el inicio no se pudo comparar.</span></div>` : "";
+  const cambio = cerrada && cajaHayDif(Number(x.esperado_actual) - Number(x.esperado))
+    ? `<div class="caja-aviso" style="margin:14px 0 0"><span>Después del cierre se cargaron o cambiaron movimientos de este día. Con eso, lo esperado sería <b>${cajaP(x.esperado_actual)}</b>
+        y la diferencia <b>${cajaSigno(Number(d.contado) - Number(x.esperado_actual))}</b>.</span>
+        ${admin ? `<button class="btn btn-chico btn-borde" onclick="abrirCajaCorregir('${d.fecha}')">Recalcular</button>` : ""}</div>` : "";
+  const quien = `Abrió ${esc(d.abrio_nombre || "—")} · ${cajaHora(d.abierto_at)}` + (cerrada ? ` &nbsp;·&nbsp; Cerró ${esc(d.cerro_nombre || "—")} · ${esHoy ? cajaHora(d.cerrado_at) : cajaFH(d.cerrado_at)}` : "");
+  const acciones = cerrada
+    ? (admin ? `<div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-borde" onclick="abrirCajaCorregir('${d.fecha}')">Corregir</button>
+          <button class="btn btn-borde" onclick="cajaReabrir('${d.fecha}')">Reabrir</button></div>` : "")
+    : (esHoy || admin ? `<div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${admin ? `<button class="btn btn-borde" onclick="abrirCajaCorregir('${d.fecha}')">Corregir inicio</button>` : ""}
+          <button class="btn btn-primario" onclick="abrirCajaCierre(${esHoy ? "" : "'" + d.fecha + "'"})">Cerrar caja</button></div>` : "");
+  return `<div class="caja-hero">
+    <div class="ch-top">
+      <div>
+        <div class="ch-rot">${cerrada ? "Caja cerrada · contado al cierre" : esHoy ? "Debería haber en la caja" : "Sin cerrar · debería haber"}</div>
+        <div class="ch-valor num">${cajaP(cerrada ? d.contado : x.esperado)}</div>
+        <div class="ch-sub">${cerrada ? cajaDifChip(d.diferencia) + " &nbsp;" : ""}${cajaFecha(d.fecha, true)} · ${quien}</div>
+      </div>
+      ${acciones}
+    </div>
+    <div class="caja-cuenta">
+      <div><span>Inicio</span><b class="num">${cajaP(d.inicio)}</b></div>
+      <div><span>Entradas</span><b class="num fin-pos">${Number(x.entradas) ? "+" : ""}${cajaP(x.entradas)}</b></div>
+      <div><span>Salidas</span><b class="num fin-neg">${Number(x.salidas) ? "−" : ""}${cajaP(x.salidas)}</b></div>
+      ${cerrada ? `<div><span>Esperado</span><b class="num">${cajaP(x.esperado)}</b></div>
+      <div><span>Contado</span><b class="num">${cajaP(d.contado)}</b></div>
+      <div><span>Diferencia</span><b class="num ${!cajaHayDif(d.diferencia) ? "" : Number(d.diferencia) < 0 ? "fin-neg" : "fin-oro"}">${cajaHayDif(d.diferencia) ? cajaSigno(d.diferencia) : cajaP(0)}</b></div>` : ""}
+    </div>
+    ${d.nota_apertura ? `<div class="ch-sub"><b>Nota de apertura:</b> ${esc(d.nota_apertura)}</div>` : ""}
+    ${cerrada && d.nota_cierre ? `<div class="ch-sub"><b>Nota de cierre:</b> ${esc(d.nota_cierre)}</div>` : ""}
+    ${avisoIni}${sinRef}${cambio}
+    ${cerrada && !admin && esHoy ? `<div class="ch-sub">La caja de hoy ya está cerrada. Si hay que corregir o reabrir, lo hace un administrador.</div>` : ""}
+  </div>`;
+}
+function cajaMovsHTML(movs, vacio){
+  movs = movs || [];
+  if (!movs.length) return `<div class="tabla-wrap"><div class="vacio" style="padding:26px 20px">${vacio}</div></div>`;
+  return `<div class="tabla-wrap"><table><thead><tr>
+      <th>Hora</th><th>Tipo</th><th>Detalle</th><th>Cargó</th><th class="der">Monto</th>
+    </tr></thead><tbody>` + movs.map(m => {
+      const k = CAJA_CLASES[m.clase] || { nombre: m.clase, chip: "gris" };
+      return `<tr>
+        <td class="num" style="white-space:nowrap">${cajaHora(m.hora)}</td>
+        <td><span class="chip ${k.chip}">${k.nombre}</span></td>
+        <td>${esc(m.concepto || "")}${m.contraparte ? ` <span class="fin-mini">${esc(m.contraparte)}</span>` : ""}</td>
+        <td style="color:var(--gris)">${esc(m.por || "")}</td>
+        <td class="der num" style="white-space:nowrap"><b class="${Number(m.monto) < 0 ? "fin-neg" : "fin-pos"}">${cajaSigno(m.monto)}</b></td>
+      </tr>`; }).join("") + "</tbody></table></div>";
+}
+
+/* ---------- cierre ---------- */
+async function abrirCajaCierre(fecha){
+  let esperado, d, sugerido = null;
+  if (fecha){
+    const { data, error } = await sb.rpc("caja_dia", { p_fecha: fecha });
+    if (error) return toast(error.message, "error");
+    esperado = data.esperado; d = data.dia;
+    sugerido = (state.caja?.historial || []).find(h => h.fecha_anterior === fecha)?.inicio ?? null;
+  } else {
+    const { data, error } = await sb.rpc("caja_estado");   // lo esperado al momento, por si el otro cargó algo
+    if (error) return toast(error.message, "error");
+    state.caja = data; renderCaja();
+    if (!data.dia || data.dia.estado !== "abierta") return toast("La caja de hoy no está abierta.", "error");
+    esperado = data.esperado; d = data.dia;
+  }
+  state.cajaCierre = { fecha: fecha || null, esperado: Number(esperado) };
+  abrirModal("Cerrar caja · " + cajaFecha(d.fecha, true), `
+    <form onsubmit="guardarCajaCierre(event)">
+      <p style="color:var(--gris);font-size:13.5px;margin-bottom:12px">Según el sistema debería haber
+        <b class="num" style="color:var(--tinta);font-size:16px">${cajaP(esperado)}</b> (inicio + entradas − salidas).
+        Contá el efectivo y cargá lo que hay.</p>
+      ${sugerido != null ? `<p style="color:var(--gris);font-size:13px;margin-bottom:12px">Referencia: al día siguiente la caja se abrió con <b class="num">${cajaP(sugerido)}</b>.</p>` : ""}
+      <div class="field"><label>Efectivo contado al cerrar *</label>
+        <input id="cj-contado" class="grande num" inputmode="decimal" autocomplete="off" required placeholder="$ 0" oninput="cajaAvisoCierre()"></div>
+      <div class="caja-dif" id="cj-cierre-aviso"></div>
+      <div class="field"><label id="cj-nota-label">Nota</label>
+        <textarea id="cj-nota" maxlength="600" placeholder="Si hay diferencia, contá qué pasó"></textarea></div>
+      <div class="modal-pie">
+        <button type="button" class="btn btn-borde" onclick="cerrarModal()">Cancelar</button>
+        <button type="submit" class="btn btn-primario" id="cj-btn-cerrar">Cerrar caja</button>
+      </div>
+    </form>`);
+  setTimeout(() => $("cj-contado")?.focus(), 60);
+}
+function cajaAvisoCierre(){
+  const v = cajaMonto($("cj-contado").value), el = $("cj-cierre-aviso");
+  if (v === null){ el.textContent = ""; $("cj-nota-label").textContent = "Nota"; return null; }
+  const dif = v - state.cajaCierre.esperado;
+  if (!cajaHayDif(dif)){ el.style.color = "var(--ok)"; el.textContent = `✓ ${cajaP(v)} · sin diferencia`; }
+  else { el.style.color = dif < 0 ? "var(--rojo)" : "var(--alerta)";
+         el.textContent = `${cajaP(v)} · ${dif < 0 ? "faltan" : "sobran"} ${cajaP(Math.abs(dif))} (diferencia ${cajaSigno(dif)})`; }
+  $("cj-nota-label").textContent = cajaHayDif(dif) ? "Nota * (obligatoria: hay diferencia)" : "Nota";
+  return dif;
+}
+async function guardarCajaCierre(e){
+  e.preventDefault();
+  const monto = cajaMonto($("cj-contado").value);
+  if (monto === null) return toast("Cargá el efectivo contado (puede ser 0).", "error");
+  const dif = cajaAvisoCierre(), nota = $("cj-nota").value.trim();
+  if (cajaHayDif(dif) && !nota){ $("cj-nota").focus(); return toast("Hay diferencia: escribí una nota explicando qué pasó.", "error"); }
+  const btn = $("cj-btn-cerrar"); btn.disabled = true; btn.textContent = "Cerrando…";
+  const { data, error } = await sb.rpc("caja_cerrar", { p_contado: monto, p_nota: nota || null, p_fecha: state.cajaCierre.fecha });
+  if (error){
+    btn.disabled = false; btn.textContent = "Cerrar caja";
+    // Si mientras contaban se cargó un movimiento, lo esperado cambió: se actualiza y se vuelve a comparar
+    if (/diferencia/i.test(error.message) && !state.cajaCierre.fecha){
+      const r = await sb.rpc("caja_estado");
+      if (!r.error && r.data?.dia){ state.caja = r.data; state.cajaCierre.esperado = Number(r.data.esperado); cajaAvisoCierre(); }
+    }
+    return toast(error.message, "error");
+  }
+  state.caja = data; cerrarModal(); renderCaja();
+  toast(cajaHayDif(dif) ? `Caja cerrada con diferencia ${cajaSigno(dif)}` : "Caja cerrada sin diferencia", cajaHayDif(dif) ? "" : "ok");
+}
+
+/* ---------- historial ---------- */
+function cajaHistorialHTML(c){
+  const hist = c.historial || [];
+  let h = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div class="caja-h3">Historial por día</div>
+      ${hist.length ? `<button class="btn btn-chico btn-borde" onclick="exportarCaja()">Exportar</button>` : ""}</div>`;
+  if (!hist.length) return h + `<div class="tabla-wrap"><div class="vacio" style="padding:26px 20px">Todavía no hay días registrados. El primero aparece cuando se abre la caja.</div></div>`;
+  return h + `<div class="tabla-wrap" id="caja-hist"><table><thead><tr>
+      <th>Día</th><th class="der">Inicio</th><th class="der">Entradas</th><th class="der">Salidas</th>
+      <th class="der">Esperado</th><th class="der">Cierre</th><th>Diferencia</th><th>Abrió</th><th>Cerró</th>
+    </tr></thead><tbody>` + hist.map(d => {
+      const cerrada = d.estado === "cerrada";
+      const difIni = d.cierre_anterior != null && cajaHayDif(Number(d.inicio) - Number(d.cierre_anterior));
+      const cambio = cerrada && cajaHayDif(Number(d.esperado_actual) - Number(d.esperado));
+      return `<tr onclick="cajaVerDia('${d.fecha}')" title="Ver el detalle del día">
+        <td style="white-space:nowrap"><b>${cajaFecha(d.fecha)}</b></td>
+        <td class="der num">${cajaP(d.inicio)}${difIni ? ' <span title="El inicio no coincidió con el cierre anterior" style="color:var(--alerta)">▲</span>' : ""}</td>
+        <td class="der num fin-pos">${Number(d.entradas) ? "+" : ""}${cajaP(d.entradas)}</td>
+        <td class="der num fin-neg">${Number(d.salidas) ? "−" : ""}${cajaP(d.salidas)}</td>
+        <td class="der num">${cajaP(d.esperado)}</td>
+        <td class="der num">${cerrada ? "<b>" + cajaP(d.contado) + "</b>" : "—"}</td>
+        <td style="white-space:nowrap">${cerrada ? cajaDifChip(d.diferencia) : `<span class="chip ${d.fecha === c.hoy ? "agua" : "rojo"}">${d.fecha === c.hoy ? "Abierta" : "Sin cerrar"}</span>`}${
+          cambio ? ' <span class="chip gris" title="Se cargaron o cambiaron movimientos después del cierre">cambió</span>' : ""}</td>
+        <td>${esc(d.abrio_nombre || "—")} <span class="fin-mini">${cajaHora(d.abierto_at)}</span></td>
+        <td>${cerrada ? esc(d.cerro_nombre || "—") + ` <span class="fin-mini">${cajaHora(d.cerrado_at)}</span>` : "—"}</td>
+      </tr>`; }).join("") + "</tbody></table></div>";
+}
+function cajaBitacoraHTML(evs){
+  const nom = { apertura:"Apertura", cierre:"Cierre", reapertura:"Reapertura", correccion:"Corrección" };
+  return `<div class="caja-bit">` + (evs || []).map(ev => {
+    let det = "";
+    if (ev.tipo === "apertura") det = cajaP(ev.monto);
+    else if (ev.tipo === "cierre") det = `contado ${cajaP(ev.contado)} · esperado ${cajaP(ev.esperado)}${cajaHayDif(ev.diferencia) ? " · diferencia " + cajaSigno(ev.diferencia) : ""}${ev.nota ? " · “" + esc(ev.nota) + "”" : ""}`;
+    else if (ev.tipo === "reapertura") det = `“${esc(ev.motivo || "")}” · el cierre anterior era ${cajaP(ev.cierre_previo?.contado)}${ev.cierre_previo?.cerro ? " (" + esc(ev.cierre_previo.cerro) + ")" : ""}${cajaHayDif(ev.cierre_previo?.diferencia) ? ", diferencia " + cajaSigno(ev.cierre_previo.diferencia) : ""}`;
+    else if (ev.tipo === "correccion"){
+      const a = ev.antes || {}, b = ev.despues || {}, p = [];
+      if (Number(a.inicio) !== Number(b.inicio)) p.push(`inicio ${cajaP(a.inicio)} → ${cajaP(b.inicio)}`);
+      if (b.contado != null && Number(a.contado) !== Number(b.contado)) p.push(`contado ${cajaP(a.contado)} → ${cajaP(b.contado)}`);
+      if (b.esperado != null && Number(a.esperado) !== Number(b.esperado)) p.push(`esperado ${cajaP(a.esperado)} → ${cajaP(b.esperado)}`);
+      det = `“${esc(ev.motivo || "")}”${p.length ? " · " + p.join(" · ") : ""}`;
+    }
+    return `<div><b>${nom[ev.tipo] || esc(ev.tipo)}</b> · ${esc(ev.por || "—")} · ${cajaFH(ev.at)} · ${det}</div>`;
+  }).join("") + `</div>`;
+}
+async function cajaVerDia(fecha){
+  const { data, error } = await sb.rpc("caja_dia", { p_fecha: fecha });
+  if (error) return toast(error.message, "error");
+  const admin = !!state.caja?.admin, esHoy = fecha === state.caja?.hoy;
+  abrirModal("Caja · " + cajaFecha(fecha, true), `
+    ${cajaTarjetaDiaHTML(data, admin, esHoy)}
+    <div class="caja-h3" style="margin-top:6px">Movimientos de efectivo${data.dia.estado === "cerrada" ? " (al cierre)" : ""}</div>
+    ${cajaMovsHTML(data.movs, "Sin movimientos de efectivo ese día.")}
+    <div class="caja-h3">Registro</div>
+    ${cajaBitacoraHTML(data.dia.eventos)}
+    <div class="modal-pie" style="margin-top:16px"><button type="button" class="btn btn-borde" onclick="cerrarModal()">Cerrar</button></div>`);
+}
+function exportarCaja(){
+  const filas = (state.caja?.historial || []).map(d => ({
+    "Día": d.fecha, "Estado": d.estado === "cerrada" ? "Cerrada" : "Sin cerrar",
+    "Inicio": Number(d.inicio), "Cierre anterior": d.cierre_anterior == null ? "" : Number(d.cierre_anterior),
+    "Entradas": Number(d.entradas), "Salidas": Number(d.salidas), "Esperado": Number(d.esperado),
+    "Contado al cierre": d.contado == null ? "" : Number(d.contado),
+    "Diferencia": d.diferencia == null ? "" : Number(d.diferencia),
+    "Abrió": d.abrio_nombre || "", "Hora apertura": cajaHora(d.abierto_at),
+    "Cerró": d.cerro_nombre || "", "Hora cierre": cajaHora(d.cerrado_at),
+    "Nota apertura": d.nota_apertura || "", "Nota cierre": d.nota_cierre || ""
+  }));
+  descargarXLSX([{ nombre: "Caja", filas }], "biotopium-caja-" + hoyISO());
+}
+
+/* ---------- solo admin: reabrir y corregir ---------- */
+async function cajaReabrir(fecha){
+  const motivo = prompt(`Reabrir la caja del ${cajaFecha(fecha, true)}.\nEl cierre actual queda guardado en el registro y hay que volver a cerrarla.\n\nMotivo:`);
+  if (motivo === null) return;
+  if (!motivo.trim()) return toast("Escribí el motivo de la reapertura.", "error");
+  const { data, error } = await sb.rpc("caja_reabrir", { p_fecha: fecha, p_motivo: motivo.trim() });
+  if (error) return toast(error.message, "error");
+  state.caja = data; cerrarModal(); renderCaja();
+  toast("Caja reabierta", "ok");
+}
+function abrirCajaCorregir(fecha){
+  const d = fecha === state.caja?.dia?.fecha ? state.caja.dia : (state.caja?.historial || []).find(h => h.fecha === fecha);
+  if (!d) return;
+  const cerrada = d.estado === "cerrada";
+  abrirModal("Corregir caja · " + cajaFecha(fecha, true), `
+    <form onsubmit="guardarCajaCorregir(event, '${fecha}', ${cerrada})">
+      <p style="color:var(--gris);font-size:13.5px;margin-bottom:12px">Lo esperado y la diferencia se recalculan con los movimientos actuales del día. El cambio queda en el registro con tu nombre.</p>
+      <div class="fila-2">
+        <div class="field"><label>Inicio</label><input id="cc-inicio" class="num" inputmode="decimal" required value="${Number(d.inicio)}"></div>
+        ${cerrada ? `<div class="field"><label>Contado al cierre</label><input id="cc-contado" class="num" inputmode="decimal" required value="${Number(d.contado)}"></div>` : ""}
+      </div>
+      <div class="field"><label>Motivo *</label><input id="cc-motivo" required maxlength="300" placeholder="Ej: contaron mal el inicio"></div>
+      <div class="modal-pie">
+        <button type="button" class="btn btn-borde" onclick="cerrarModal()">Cancelar</button>
+        <button type="submit" class="btn btn-primario">Guardar corrección</button>
+      </div>
+    </form>`);
+}
+async function guardarCajaCorregir(e, fecha, cerrada){
+  e.preventDefault();
+  const inicio = cajaMonto($("cc-inicio").value), contado = cerrada ? cajaMonto($("cc-contado").value) : null;
+  if (inicio === null || (cerrada && contado === null)) return toast("Revisá los montos.", "error");
+  const { data, error } = await sb.rpc("caja_corregir", { p_fecha: fecha, p_inicio: inicio, p_contado: contado, p_motivo: $("cc-motivo").value.trim() });
+  if (error) return toast(error.message, "error");
+  state.caja = data; cerrarModal(); renderCaja();
+  toast("Corrección guardada", "ok");
+}
+
+/* ---------- Finanzas → Cajas y cuentas: qué cuenta es la caja del local ---------- */
+function finPanelCajaDiariaHTML(){
+  if (!state.fin.cajaOk) return "";
+  const ars = state.fin.cuentas.filter(c => c.activa !== false && c.moneda === "ARS");
+  return `<div class="fin-panel">
+    <h4>Caja diaria del local</h4>
+    <p style="font-size:13.5px;color:var(--gris);margin-bottom:12px">Es la caja de efectivo que se abre y se cierra todos los días en la solapa <b>Caja</b>.
+      Usa los movimientos de esta misma cuenta (no duplica nada) y deja el historial con inicio, cierre, diferencia y quién abrió y cerró.
+      Quién puede usarla se define en Configuración → Equipo.</p>
+    <div class="filtros" style="margin:0">
+      <select onchange="guardarCajaCuenta(this.value)" style="min-width:220px" aria-label="Cuenta de la caja diaria">
+        ${state.fin.cajaCuentaId ? "" : '<option value="">— elegí la cuenta —</option>'}
+        ${ars.map(c => `<option value="${c.id}" ${c.id === state.fin.cajaCuentaId ? "selected" : ""}>${esc(c.nombre)}</option>`).join("")}</select>
+      <button class="btn btn-suave" onclick="nav('caja')">Ir a Caja</button>
+    </div>
+  </div>`;
+}
+async function guardarCajaCuenta(id){
+  if (!id) return;
+  const { error } = await sb.rpc("caja_set_cuenta", { p_cuenta: id });
+  if (error){ toast(error.message, "error"); return cargarFinanzas(); }
+  state.caja = null;
+  toast("Listo: la caja diaria usa esa cuenta desde la próxima apertura", "ok");
   await cargarFinanzas();
 }
 
