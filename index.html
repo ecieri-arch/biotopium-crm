@@ -10640,5 +10640,34 @@ async function etoComisionesPanel(){
 }
 
 </script>
+<script src="mensajeria.js?v=1"></script>
+<script id="mensajeria-biotopium">
+/* ================================================================
+   MENSAJERÍA INTERNA (compartida con Rough 4x4)
+   El chat vive en la base de Rough. Esta app llega por la función «chat-puente», que valida la sesión de
+   Biotopium y deja entrar solo al equipo (admin y vendedor). El componente es mensajeria.js, el mismo de Rough.
+   ================================================================ */
+const MI_PUENTE = "https://xmhvjfdhchxzsszfspmr.supabase.co/functions/v1/chat-puente";
+async function miRpcBio(op, a){
+  const { data } = await sb.auth.getSession();
+  const token = data && data.session && data.session.access_token;
+  if (!token) throw new Error("Sin sesión");
+  const r = await fetch(MI_PUENTE, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.assign({ token: token, apikey: SUPABASE_ANON_KEY, op: op }, a || {})) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || ("Error " + r.status));
+  return j.data;
+}
+(function(){
+  let on = false;
+  setInterval(() => {
+    try {
+      const listo = !!(window.Mensajeria && state.user && state.perfil && ["admin","vendedor"].includes(state.perfil.rol) && state.perfil.activo !== false);
+      if (listo && !on){ on = true; Mensajeria.iniciar({ app: "biotopium", rpc: miRpcBio, sinAvisos: true }); }
+      else if (!listo && on){ on = false; Mensajeria.detener(); }
+    } catch (e) {}
+  }, 1500);
+})();
+</script>
 </body>
 </html>
